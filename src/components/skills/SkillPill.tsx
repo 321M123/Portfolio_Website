@@ -2,8 +2,22 @@ import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { skillGroups, type Skill } from '@/data/skills';
 
-/** Group 0 is drawn in ink, every other group in the accent colour. */
-export type PillTone = 'ink' | 'accent';
+/** One tint per group, by position: ink (graphite), the accent slate blue, then a warm muted amber. */
+export type PillTone = 'ink' | 'accent' | 'amber';
+const TONES: PillTone[] = ['ink', 'accent', 'amber'];
+export const toneFor = (groupIndex: number): PillTone => TONES[Math.min(groupIndex, TONES.length - 1)];
+
+const TONE_CLASS: Record<PillTone, string> = {
+  ink: 'border-ink/80 text-ink [&_svg]:text-ink',
+  accent: 'border-accent text-accent [&_svg]:text-accent',
+  // #8a5a1e on white is about 5.9:1, so it reads as text and still looks warm.
+  amber: 'border-[#a8742f] text-[#8a5a1e] [&_svg]:text-[#8a5a1e]',
+};
+const SWATCH_CLASS: Record<PillTone, string> = {
+  ink: 'border-ink',
+  accent: 'border-accent bg-accent/15',
+  amber: 'border-[#a8742f] bg-[#a8742f]/15',
+};
 
 export type StormItem = {
   skill: Skill;
@@ -18,7 +32,7 @@ export const stormItems: StormItem[] = skillGroups.flatMap((group, gi) =>
     skill,
     groupId: group.id,
     groupTitle: group.title,
-    tone: gi === 0 ? ('ink' as const) : ('accent' as const),
+    tone: toneFor(gi),
   }))
 );
 
@@ -28,7 +42,7 @@ export function pillClass(tone: PillTone, pinned = false) {
     'px-2 py-1 sm:px-2.5 font-mono text-[10px] sm:text-[11px] uppercase leading-none tracking-[0.12em] sm:tracking-[0.14em]',
     'transition-[background-color,box-shadow,border-color] duration-200',
     '[&_svg]:size-3 sm:[&_svg]:size-3.5 [&_svg]:shrink-0',
-    tone === 'ink' ? 'border-ink/80 text-ink [&_svg]:text-ink' : 'border-accent text-accent [&_svg]:text-accent',
+    TONE_CLASS[tone],
     pinned && 'border-accent bg-[color-mix(in_srgb,var(--accent)_8%,var(--field))] shadow-[0_0_0_1px_var(--accent),0_0_0_4px_color-mix(in_srgb,var(--accent)_18%,transparent)]'
   );
 }
@@ -51,7 +65,7 @@ export function Legend() {
         <li key={group.id} className="flex items-center gap-2">
           <span
             aria-hidden="true"
-            className={cn('inline-block size-2.5 rounded-[1px] border', gi === 0 ? 'border-ink' : 'border-accent bg-accent/15')}
+            className={cn('inline-block size-2.5 rounded-[1px] border', SWATCH_CLASS[toneFor(gi)])}
           />
           {group.title}
         </li>
