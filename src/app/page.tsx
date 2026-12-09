@@ -8,26 +8,8 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { TechBadge } from '@/components/ui/tech-badge';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
-import {
-  FileCode,
-  FileType2,
-  Atom,
-  Rocket,
-  Layout,
-  Code2,
-  Coffee,
-  Shield,
-  Workflow,
-  FileText,
-  Cloud,
-  Activity,
-  Bot,
-  Database,
-  HardDrive,
-  Container,
-  Globe,
-  ArrowUpRight,
-} from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
+import { skillGroups } from '@/data/skills';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faLock } from '@fortawesome/free-solid-svg-icons';
 import { AnimatedBorder } from '@/components/ui/AnimatedBorder';
@@ -301,102 +283,20 @@ export default function Home() {
               </div>
             </div>
           </div>
-          <Card className="py-6 px-4 md:px-8 mt-32 mb-12 md:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-ink text-2xl font-bold tracking-tight">Programming Languages</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-5 mt-4">
-                <TechBadge
-                  icon={<FileCode className="text-accent" />}
-                  name="JavaScript (JS)"
-                  description="Web scraping & APIs"
-                />
-                <TechBadge
-                  icon={<FileType2 className="text-accent" />}
-                  name="TypeScript (TS)"
-                  description="Frontend/Backend dev & APIs (New projects)"
-                />
-                <TechBadge icon={<Atom className="text-accent" />} name="React" description="Web apps" />
-                <TechBadge
-                  icon={<Rocket className="text-accent" />}
-                  name="Astro"
-                  description="Web apps (New projects)"
-                />
-                <TechBadge
-                  icon={<Layout className="text-accent" />}
-                  name="HTML/CSS & Tailwind"
-                  description="Web layout & styling"
-                />
-                <TechBadge
-                  icon={<Code2 className="text-accent" />}
-                  name="C++"
-                  description="Low level coding & Robotics"
-                />
-                <TechBadge icon={<Coffee className="text-accent" />} name="Java" description="Academic projects" />
-                <TechBadge
-                  icon={
-                    <span role="img" aria-label="Python">
-                      🐍
-                    </span>
-                  }
-                  name="Python"
-                  description="Data pipelines, data science & AI"
-                />
-                <TechBadge icon={<Shield className="text-accent" />} name="Solidity" description="ETH dev" />
-              </div>
-            </CardContent>
-          </Card>
-          <Card className="py-6 px-4 md:px-8 mb-12 md:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-ink text-2xl font-bold tracking-tight">AI & Data Engineering</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-5 mt-4">
-                <TechBadge
-                  icon={<Workflow className="text-accent" />}
-                  name="Dagster"
-                  description="Pipeline orchestration & backfills"
-                />
-                <TechBadge
-                  icon={<FileText className="text-accent" />}
-                  name="Docling"
-                  description="Filings & PDFs to markdown"
-                />
-                <TechBadge
-                  icon={<Cloud className="text-accent" />}
-                  name="Amazon Bedrock"
-                  description="LLM extraction from filings"
-                />
-                <TechBadge
-                  icon={<Activity className="text-accent" />}
-                  name="Langfuse"
-                  description="LLM tracing & evals"
-                />
-                <TechBadge
-                  icon={<Bot className="text-accent" />}
-                  name="Claude API"
-                  description="Tool-use agents that read reports"
-                />
-                <TechBadge
-                  icon={<Database className="text-accent" />}
-                  name="PostgreSQL & Timescale"
-                  description="Catalogs & time-series metrics"
-                />
-                <TechBadge
-                  icon={<HardDrive className="text-accent" />}
-                  name="AWS S3 & RDS"
-                  description="Versioned raw data & databases"
-                />
-                <TechBadge
-                  icon={<Container className="text-accent" />}
-                  name="Docker"
-                  description="Isolated, batched pipeline runs"
-                />
-                <TechBadge icon={<Globe className="text-accent" />} name="Cloudflare" description="Pages, DNS & hosting" />
-              </div>
-            </CardContent>
-          </Card>
+          {skillGroups.map((group, i) => (
+            <Card key={group.id} className={`py-6 px-4 md:px-8 ${i === 0 ? 'mt-32 ' : ''}mb-12 md:col-span-2`}>
+              <CardHeader>
+                <CardTitle className="text-ink text-2xl font-bold tracking-tight">{group.title}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-5 mt-4">
+                  {group.skills.map((skill) => (
+                    <TechBadge key={skill.id} icon={skill.icon} name={skill.name} description={skill.description} />
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          ))}
         </div>
       </section>
 
