@@ -47,6 +47,7 @@ export function SkillsSection() {
   const [coarse, setCoarse] = useState(false);
   const [focus, setFocus] = useState<number | null>(null);
   const [moves, setMoves] = useState(0);
+  const [keysActive, setKeysActive] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<CubeController | null>(null);
 
@@ -80,7 +81,7 @@ export function SkillsSection() {
     console.info(`[skills-cube] falling back to cards (${reason})`);
     setMode('cards');
   }, []);
-  const onHistory = useCallback((n: number) => setMoves(n), []);
+  const onHistory = useCallback((n: number, solved: boolean) => setMoves(solved ? 0 : n), []);
 
   if (mode === 'cards') {
     return (
@@ -120,6 +121,11 @@ export function SkillsSection() {
         tabIndex={0}
         role="application"
         aria-label="Skills cube. Keys R, L, U, D, F, B, M, E and S turn a layer; hold Shift to reverse."
+        // No focus rectangle around the floating cube; keyboard focus shows as a caption hint.
+        style={{ outline: 'none' }}
+        onFocus={(e) => setKeysActive(e.currentTarget.matches(':focus-visible'))}
+        onKeyDown={() => setKeysActive(true)}
+        onBlur={() => setKeysActive(false)}
         className="relative h-[460px] sm:h-[540px] md:h-[620px]">
         {mode === 'cube' && (
           <SkillsCube
@@ -157,6 +163,7 @@ export function SkillsSection() {
             </p>
           </>
         )}
+        {keysActive && <p className={cn(label, 'mt-3 text-accent')}>Keys on: R L U D F B M E S, Shift reverses</p>}
       </div>
 
       <div className="mt-4 flex flex-wrap justify-center gap-3">

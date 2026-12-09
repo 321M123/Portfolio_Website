@@ -65,6 +65,8 @@ const TextMorphAnimation: React.FC = () => {
     function init(currentCtx: CanvasRenderingContext2D) {
       particlesArray = [];
       const currentCanvas = currentCtx.canvas;
+      // Not laid out yet (or detached during navigation): nothing to sample.
+      if (!currentCanvas.width || !currentCanvas.height) return;
       const dpr = window.devicePixelRatio || 1;
       const text = 'Mikael K.';
 

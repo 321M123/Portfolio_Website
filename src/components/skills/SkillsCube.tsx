@@ -117,7 +117,8 @@ type SceneProps = {
   onFallback: (reason: FallbackReason) => void;
   onContextLost: () => void;
   onContextRestored: () => void;
-  onHistory: (moves: number) => void;
+  onHistory: (moves: number, solved: boolean) => void;
+  puzzle: CubePuzzle;
 };
 
 type DragState =
@@ -154,9 +155,9 @@ function Scene({
   onContextLost,
   onContextRestored,
   onHistory,
+  puzzle,
 }: SceneProps) {
   const { gl, camera, size, invalidate, viewport } = useThree();
-  const puzzle = useMemo(() => new CubePuzzle(), []);
 
   const rootRef = useRef<THREE.Group>(null);
   const pieceRefs = useRef<(THREE.Group | null)[]>([]);
@@ -193,6 +194,13 @@ function Scene({
     []
   );
   const poolTexture = useMemo(() => (typeof document === 'undefined' ? null : makePoolTexture()), []);
+  useEffect(
+    () => () => {
+      proxyMats.forEach((m) => m.dispose());
+      poolTexture?.dispose();
+    },
+    [proxyMats, poolTexture]
+  );
 
   /* ---- page grid behind the glass (buffer background) */
   const [gridTex, setGridTex] = useState<THREE.Texture | null>(null);
@@ -206,6 +214,7 @@ function Scene({
     const id = setTimeout(make, 1500);
     return () => clearTimeout(id);
   }, [gl, size.width, size.height]);
+  useEffect(() => () => gridTex?.dispose(), [gridTex]);
 
   /* ---- shared transmission buffer */
   const fboW = Math.max(256, Math.min(1280, Math.round(size.width * viewport.dpr * quality.fboScale)));
@@ -269,45 +278,77 @@ function Scene({
 
   useEffect(() => {
     applyAll();
-    onHistory(puzzle.history.length); // a fresh canvas starts sorted
+    onHistory(puzzle.history.length, puzzle.isSolved());
   }, [applyAll, onHistory, puzzle]);
 
-  /* ---- move queue */
+  /* ---- move queue
+   * One serial queue. `busy` is true while exactly one layer is off-grid: a queued turn
+   * (turnTween) or a drag-twist and its release. Nothing else may start a pivot. */
   const busy = useRef(false);
   const queue = useRef<{ move: Move; duration: number; ease: string }[]>([]);
   const animating = useRef(false);
+  const turnTween = useRef<gsap.core.Tween | null>(null);
+  const tweens = useRef(new Set<gsap.core.Tween>());
+  const disposed = useRef(false);
+  const own = useCallback((t: gsap.core.Tween) => {
+    tweens.current.add(t);
+    t.eventCallback('onInterrupt', () => void tweens.current.delete(t));
+    return t;
+  }, []);
+  useEffect(() => {
+    disposed.current = false;
+    const set = tweens.current;
+    return () => {
+      // Unmount (StrictMode, Fast Refresh, navigation, canvas remount): stop everything that
+      // could write to a stale scene or puzzle. Uncommitted turns are simply dropped.
+      disposed.current = true;
+      set.forEach((t) => t.kill());
+      set.clear();
+      queue.current = [];
+      busy.current = false;
+      animating.current = false;
+      turnTween.current = null;
+    };
+  }, []);
 
   const commit = useCallback(
     (move: Move, quarters = 1) => {
       for (let i = 0; i < quarters; i++) puzzle.apply(move);
       applyAll();
-      onHistory(puzzle.history.length);
+      onHistory(puzzle.history.length, puzzle.isSolved());
     },
     [puzzle, applyAll, onHistory]
   );
 
   const runQueue = useCallback(() => {
-    if (busy.current) return;
+    if (busy.current || disposed.current) return;
     const next = queue.current.shift();
     if (!next) return;
     busy.current = true;
     animating.current = true;
-    const { move, duration, ease } = next;
+    const { move, ease } = next;
+    // A backlog (key mashing, long sorts) plays faster instead of lagging seconds behind.
+    const duration = next.duration / (1 + Math.min(queue.current.length, 8) * 0.25);
     const members = puzzle.layerPieces(move.axis, move.layer).map((p) => p.id);
     const tween = { a: 0 };
-    gsap.to(tween, {
-      a: move.dir * QUARTER,
-      duration,
-      ease,
-      onUpdate: () => setLayerAngle(members, move.axis, tween.a),
-      onComplete: () => {
-        commit(move);
-        busy.current = false;
-        animating.current = false;
-        runQueue();
-      },
-    });
-  }, [puzzle, setLayerAngle, commit]);
+    const t = own(
+      gsap.to(tween, {
+        a: move.dir * QUARTER,
+        duration,
+        ease,
+        onUpdate: () => setLayerAngle(members, move.axis, tween.a),
+        onComplete: () => {
+          tweens.current.delete(t);
+          turnTween.current = null;
+          commit(move);
+          busy.current = false;
+          animating.current = false;
+          runQueue();
+        },
+      })
+    );
+    turnTween.current = t;
+  }, [puzzle, setLayerAngle, commit, own]);
 
   const enqueue = useCallback(
     (moves: Move[], duration: number, ease = 'power2.inOut') => {
@@ -321,27 +362,53 @@ function Scene({
   const lastInteraction = useRef(performance.now());
   const autoStack = useRef<Move[]>([]);
   const lastAuto = useRef(0);
-  /** Any interaction pauses idle life; `changesCube` also forgets pending auto-turns. */
-  const touch = useCallback((changesCube = false) => {
+  const interacted = useRef(false);
+  /** Hover only pauses idle life; a real interaction (`engaged`) ends auto-turns for good. */
+  const touch = useCallback((engaged = false) => {
     lastInteraction.current = performance.now();
-    if (changesCube) autoStack.current = [];
+    if (engaged) {
+      interacted.current = true;
+      autoStack.current = [];
+    }
   }, []);
 
   /* ---- view tweens */
   const tweenView = useCallback(
     (to: { azimuth: number; elevation: number }, duration = 0.8) => {
-      gsap.to(view.current, {
-        ...to,
-        duration,
-        ease: 'power3.inOut',
-        onUpdate: () => {
-          placeCamera();
-          invalidate();
-        },
-      });
+      gsap.killTweensOf(view.current);
+      own(
+        gsap.to(view.current, {
+          ...to,
+          duration,
+          ease: 'power3.inOut',
+          onUpdate: () => {
+            placeCamera();
+            invalidate();
+          },
+        })
+      );
     },
-    [placeCamera, invalidate]
+    [placeCamera, invalidate, own]
   );
+
+  /* ---- sort replay: waits only for a drag-twist to be released */
+  const sortPending = useRef(false);
+  const flushSort = useCallback(() => {
+    if (!sortPending.current || busy.current || disposed.current) return;
+    sortPending.current = false;
+    if (puzzle.isSolved()) {
+      // Already sorted (e.g. r r r r): just forget the history.
+      puzzle.history = [];
+      onHistory(0, true);
+      return;
+    }
+    const moves = [...puzzle.history].reverse().map((m) => ({ ...m, dir: (m.dir === 1 ? -1 : 1) as Dir }));
+    // Keep the whole replay around three seconds.
+    const d = Math.max(0.07, Math.min(0.28, 3 / Math.max(1, moves.length)));
+    // Ahead of anything queued after Sort was pressed (e.g. Scramble during a drag release).
+    queue.current.unshift(...moves.map((move) => ({ move, duration: d, ease: 'power1.inOut' })));
+    runQueue();
+  }, [puzzle, onHistory, runQueue]);
 
   /* ---- controller exposed to the DOM UI */
   useImperativeHandle(
@@ -354,17 +421,11 @@ function Scene({
       },
       sort: () => {
         touch(true);
-        if (busy.current || queue.current.length) {
-          queue.current = [];
-        }
-        const run = () => {
-          if (busy.current) return void setTimeout(run, 50);
-          const moves = [...puzzle.history].reverse().map((m) => ({ ...m, dir: (m.dir === 1 ? -1 : 1) as Dir }));
-          // Keep the whole replay around three seconds.
-          const d = Math.max(0.07, Math.min(0.28, 3 / Math.max(1, moves.length)));
-          enqueue(moves, d, 'power1.inOut');
-        };
-        run();
+        // Drop pending turns and snap the running one to its end, so history is final.
+        queue.current = [];
+        sortPending.current = true;
+        if (turnTween.current) turnTween.current.progress(1);
+        flushSort();
       },
       resetView: () => {
         touch();
@@ -379,8 +440,38 @@ function Scene({
         enqueue([move], 0.3);
       },
     }),
-    [puzzle, enqueue, tweenView, touch]
+    [puzzle, enqueue, tweenView, touch, flushSort]
   );
+
+  /* ---- debug probe for the stress tests (?cube=force or ?cube=debug only) */
+  useEffect(() => {
+    if (!/[?&]cube=(force|debug)/.test(window.location.search)) return;
+    const w = window as unknown as { __skillsCube?: unknown };
+    w.__skillsCube = {
+      snapshot: () => ({
+        busy: busy.current,
+        queue: queue.current.length,
+        dragging: !!drag.current,
+        history: puzzle.history.length,
+        solved: puzzle.isSolved(),
+        interacted: interacted.current,
+        pieces: puzzle.pieces.map((p) => {
+          const g = pieceRefs.current[p.id];
+          return {
+            id: p.id,
+            pos: [...p.pos],
+            rot: [...p.rot],
+            meshPos: g ? g.position.toArray().map((v) => v / SPACING) : null,
+            meshQuat: g ? g.quaternion.toArray() : null,
+            expectQuat: quatFromRot(p.rot, new THREE.Quaternion()).toArray(),
+          };
+        }),
+      }),
+    };
+    return () => {
+      delete w.__skillsCube;
+    };
+  });
 
   /* ---- picking */
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
@@ -456,9 +547,9 @@ function Scene({
     const dpState = deeper.current;
 
     const onDown = (e: PointerEvent) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || drag.current) return; // ignore a second finger mid-gesture
       const picked = pick(e.clientX, e.clientY);
-      touch();
+      touch(true);
       if (picked && !busy.current && queue.current.length === 0) {
         const root = rootRef.current!;
         const inv = root.matrixWorld.clone().invert();
@@ -473,6 +564,7 @@ function Scene({
       } else if (picked) {
         // A turn is still animating: hold the gesture so a touch on a piece never scrolls.
         drag.current = { kind: 'hold', pointerId: e.pointerId };
+        el.setPointerCapture(e.pointerId);
       } else if (e.pointerType !== 'touch') {
         drag.current = { kind: 'orbit', pointerId: e.pointerId, x: e.clientX, y: e.clientY };
         el.setPointerCapture(e.pointerId);
@@ -578,7 +670,7 @@ function Scene({
       setLayerAngle(t.members, t.axis, t.angle);
     };
 
-    const onUp = (e: PointerEvent) => {
+    const onUp = (e: { pointerId: number; clientX: number; clientY: number }) => {
       const d = drag.current;
       if (!d || d.pointerId !== e.pointerId) return;
       drag.current = null;
@@ -597,22 +689,37 @@ function Scene({
         return;
       }
       const t = d.twist;
-      const quarters = Math.max(-2, Math.min(2, Math.round(t.angle / QUARTER)));
-      const tween = { a: t.angle };
-      gsap.to(tween, {
-        a: quarters * QUARTER,
-        duration: 0.22 + 0.06 * Math.abs(quarters * QUARTER - t.angle),
-        ease: 'power2.out',
-        onUpdate: () => setLayerAngle(t.members, t.axis, tween.a),
-        onComplete: () => {
-          if (quarters !== 0) {
-            commit({ axis: t.axis, layer: t.layer, dir: (quarters > 0 ? 1 : -1) as Dir }, Math.abs(quarters));
-          } else applyAll();
-          busy.current = false;
-          animating.current = false;
-          runQueue();
-        },
-      });
+      const angle = Number.isFinite(t.angle) ? t.angle : 0;
+      const quarters = Math.max(-2, Math.min(2, Math.round(angle / QUARTER)));
+      const tween = { a: angle };
+      const rt = own(
+        gsap.to(tween, {
+          a: quarters * QUARTER,
+          duration: 0.22 + 0.06 * Math.abs(quarters * QUARTER - angle),
+          ease: 'power2.out',
+          onUpdate: () => setLayerAngle(t.members, t.axis, tween.a),
+          onComplete: () => {
+            tweens.current.delete(rt);
+            turnTween.current = null;
+            if (quarters !== 0) {
+              commit({ axis: t.axis, layer: t.layer, dir: (quarters > 0 ? 1 : -1) as Dir }, Math.abs(quarters));
+            } else applyAll();
+            busy.current = false;
+            animating.current = false;
+            flushSort();
+            runQueue();
+          },
+        })
+      );
+      // Sort pressed during the release finishes this tween first.
+      turnTween.current = rt;
+    };
+
+    // The gesture can end without a pointerup: capture lost, window blurred, tab hidden.
+    const onLostCapture = (e: PointerEvent) => onUp(e);
+    const endGesture = () => {
+      const d = drag.current;
+      if (d) onUp({ pointerId: d.pointerId, clientX: 'x' in d ? d.x : 0, clientY: 'y' in d ? d.y : 0 });
     };
 
     const onLeave = (e: PointerEvent) => {
@@ -630,6 +737,9 @@ function Scene({
     el.addEventListener('pointerup', onUp);
     el.addEventListener('pointercancel', onUp);
     el.addEventListener('pointerleave', onLeave);
+    el.addEventListener('lostpointercapture', onLostCapture);
+    window.addEventListener('blur', endGesture);
+    document.addEventListener('visibilitychange', endGesture);
     el.addEventListener('touchstart', onTouchStart, { passive: false });
     el.addEventListener('touchmove', onTouchMove, { passive: false });
     return () => {
@@ -638,12 +748,15 @@ function Scene({
       el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointercancel', onUp);
       el.removeEventListener('pointerleave', onLeave);
+      el.removeEventListener('lostpointercapture', onLostCapture);
+      window.removeEventListener('blur', endGesture);
+      document.removeEventListener('visibilitychange', endGesture);
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       cancelAnimationFrame(hoverRaf.current);
       if (dpState.timer) clearTimeout(dpState.timer);
     };
-  }, [gl, pick, pickAll, toScreen, touch, placeCamera, invalidate, setHovered, setLayerAngle, puzzle, commit, applyAll, runQueue]);
+  }, [gl, pick, pickAll, toScreen, touch, placeCamera, invalidate, setHovered, setLayerAngle, puzzle, commit, applyAll, runQueue, flushSort, own]);
 
   /* ---- context loss: report it; the wrapper waits for a restore or remounts the canvas */
   useEffect(() => {
@@ -710,6 +823,7 @@ function Scene({
     // Occasional slow auto-turns, undone over time so the cube stays near sorted.
     if (
       idleFor > IDLE_AUTOTURN_MS &&
+      !interacted.current &&
       !busy.current &&
       !drag.current &&
       queue.current.length === 0 &&
@@ -896,13 +1010,15 @@ export type SkillsCubeProps = {
   controllerRef: RefObject<CubeController | null>;
   onFocus: (index: number | null, source: 'hover' | 'tap') => void;
   onFallback: (reason: FallbackReason) => void;
-  onHistory: (moves: number) => void;
+  onHistory: (moves: number, solved: boolean) => void;
   allowFallback: boolean;
 };
 
 export default function SkillsCube({ skills, controllerRef, onFocus, onFallback, onHistory, allowFallback }: SkillsCubeProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [coarse] = useState(() => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches);
+  // Logical cube state outlives the canvas: a remount after a lost context keeps the cube as it was.
+  const [puzzle] = useState(() => new CubePuzzle());
   const maxDpr = coarse ? 1.25 : 1.5;
   const [dpr, setDpr] = useState(maxDpr);
   const [quality, setQuality] = useState<Quality>(coarse ? QUALITY_LOW : QUALITY_HIGH);
@@ -994,6 +1110,7 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
             onContextLost={onContextLost}
             onContextRestored={onContextRestored}
             onHistory={onHistory}
+            puzzle={puzzle}
           />
         </PerformanceMonitor>
       </Canvas>
