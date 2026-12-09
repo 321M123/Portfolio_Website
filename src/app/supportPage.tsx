@@ -60,7 +60,7 @@ export default function Support() {
                   <h3 className="font-medium text-white mb-2">Support Hours</h3>
                   <div className="space-y-2 text-gray-300">
                     <p><span className="text-white font-medium">Response Time:</span> Within 48 hours</p>
-                    <p><span className="text-white font-medium">Time Zone:</span> Eastern Time (Montreal, UTC−5/UTC−4)</p>
+                    <p><span className="text-white font-medium">Time Zone:</span> Eastern Time (Montreal, UTC-5/UTC-4)</p>
                     <p><span className="text-white font-medium">Languages:</span> English, French, Spanish</p>
                   </div>
                 </div>

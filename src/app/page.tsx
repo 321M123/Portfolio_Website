@@ -8,7 +8,26 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { TechBadge } from '@/components/ui/tech-badge';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
-import { FileCode, FileType2, Atom, Rocket, Layout, Code2, Coffee, Shield } from 'lucide-react';
+import {
+  FileCode,
+  FileType2,
+  Atom,
+  Rocket,
+  Layout,
+  Code2,
+  Coffee,
+  Shield,
+  Workflow,
+  FileText,
+  Cloud,
+  Activity,
+  Bot,
+  Database,
+  HardDrive,
+  Container,
+  Globe,
+  ArrowUpRight,
+} from 'lucide-react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faLock } from '@fortawesome/free-solid-svg-icons';
 import { AnimatedBorder } from '@/components/ui/AnimatedBorder';
@@ -21,15 +40,42 @@ export default function Home() {
 
   const projects = [
     {
-      id: 7,
-      title: 'Polymarket Macro Trading',
+      id: 8,
+      title: 'Studios Lumen',
       description:
-        'A hobby of mine, I have been on the platform for a while observing markets and how it has evolved, taking thesis-driven positions on macro, political and economic events that mirror the same convictions behind my stock portfolio.',
-      tags: ['Finance', 'Macro', 'Markets', 'Crypto'],
-      year: '2024',
+        'My Montréal web and marketing agency. Clients see a mock-up before paying, then we build and host the site.',
+      tags: ['Agency', 'Web Design', 'SEO', 'Cloudflare'],
+      year: '2026',
+      image: '/studioslumen.webp',
       links: {
         github: [],
-        polymarket: 'https://polymarket.com/profile/0x5874B7978187A776E3977b1541A0db4c28d1421D',
+        website: 'https://studioslumen.com',
+      },
+    },
+    {
+      id: 9,
+      title: 'Trimestre',
+      description:
+        'Quarterly AI and finance hackathon we host with Onesheet in Montréal, plus two indexes we research in the open.',
+      tags: ['Hackathon', 'Fintech', 'AI', 'Community'],
+      year: '2026',
+      image: '/trimestre.webp',
+      links: {
+        github: [],
+        website: 'https://trimestre.ca',
+      },
+    },
+    {
+      id: 10,
+      title: 'Pythia',
+      description:
+        'Social data for finance: sentiment, trend prediction and monitoring across social platforms, news and forums.',
+      tags: ['Alt Data', 'NLP', 'Fintech', 'Next.js'],
+      year: '2026',
+      image: '/pythia.webp',
+      links: {
+        github: [],
+        website: 'https://pythia.build',
       },
     },
     {
@@ -57,8 +103,8 @@ export default function Home() {
     },
     {
       id: 5,
-      title: 'AI Model for Digital Detection',
-      description: 'Artificial intelligence model for digital detection without libraries based on the MNIST dataset',
+      title: 'AI Model for Digit Recognition',
+      description: 'Neural network for handwritten digit recognition, written from scratch without ML libraries and trained on MNIST',
       tags: ['Python', 'AI'],
       year: '2023',
       image: '/AI_SR.png',
@@ -182,7 +228,7 @@ export default function Home() {
                   <p className="text-muted">
                     <span className="font-bold text-ink">Concordia University</span>
                     <br />
-                    Bachelor of Electrical Engineering (In progress, 2026 – 2029)
+                    Bachelor of Electrical Engineering (In progress, 2026-2029)
                   </p>
                 </AnimatedBorder>
               </div>
@@ -283,9 +329,59 @@ export default function Home() {
                     </span>
                   }
                   name="Python"
-                  description="Data science & Ai"
+                  description="Data pipelines, data science & AI"
                 />
                 <TechBadge icon={<Shield className="text-accent" />} name="Solidity" description="ETH dev" />
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="py-6 px-4 md:px-8 mb-12 md:col-span-2">
+            <CardHeader>
+              <CardTitle className="text-ink text-2xl font-bold tracking-tight">AI & Data Engineering</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-5 mt-4">
+                <TechBadge
+                  icon={<Workflow className="text-accent" />}
+                  name="Dagster"
+                  description="Pipeline orchestration & backfills"
+                />
+                <TechBadge
+                  icon={<FileText className="text-accent" />}
+                  name="Docling"
+                  description="Filings & PDFs to markdown"
+                />
+                <TechBadge
+                  icon={<Cloud className="text-accent" />}
+                  name="Amazon Bedrock"
+                  description="LLM extraction from filings"
+                />
+                <TechBadge
+                  icon={<Activity className="text-accent" />}
+                  name="Langfuse"
+                  description="LLM tracing & evals"
+                />
+                <TechBadge
+                  icon={<Bot className="text-accent" />}
+                  name="Claude API"
+                  description="Tool-use agents that read reports"
+                />
+                <TechBadge
+                  icon={<Database className="text-accent" />}
+                  name="PostgreSQL & Timescale"
+                  description="Catalogs & time-series metrics"
+                />
+                <TechBadge
+                  icon={<HardDrive className="text-accent" />}
+                  name="AWS S3 & RDS"
+                  description="Versioned raw data & databases"
+                />
+                <TechBadge
+                  icon={<Container className="text-accent" />}
+                  name="Docker"
+                  description="Isolated, batched pipeline runs"
+                />
+                <TechBadge icon={<Globe className="text-accent" />} name="Cloudflare" description="Pages, DNS & hosting" />
               </div>
             </CardContent>
           </Card>
@@ -355,15 +451,7 @@ export default function Home() {
                           />
                         </div>
                       ) : (
-                        <div className="w-full h-full relative flex items-center justify-center bg-field border-b border-rule">
-                          <Image
-                            src="/polymarket_logo.png"
-                            alt={project.title}
-                            width={220}
-                            height={48}
-                            className="w-[70%] h-auto object-contain"
-                          />
-                        </div>
+                        <div className="w-full h-full bg-field border-b border-rule" />
                       )}
                       <span className="absolute top-3 left-3 bg-field border border-rule text-muted font-mono text-[10px] uppercase tracking-[0.16em] px-2 py-1">
                         {project.year}
@@ -473,22 +561,15 @@ export default function Home() {
                           App Store
                         </a>
                       )}
-                      {project.links.polymarket && (
+                      {project.links.website && (
                         <a
-                          href={project.links.polymarket}
+                          href={project.links.website}
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
                           className={buttonVariants({ variant: 'primary', size: 'full' })}>
-                          <Image
-                            src="/polymarket_icon.png"
-                            alt="Polymarket"
-                            width={20}
-                            height={20}
-                            className="w-4 h-4"
-                            style={{ filter: 'invert(1)' }}
-                          />
-                          My Account
+                          <ArrowUpRight className="w-4 h-4" />
+                          Visit site
                         </a>
                       )}
                     </div>

@@ -11,14 +11,14 @@ import { cn } from '@/lib/utils';
 const oneSheetProject = {
   title: 'OneSheet',
   leadLine: {
-    emphasis: 'Data-Driven Investment Copilot',
-    tail: 'Stop switching between spreadsheets and brokerage apps.',
+    emphasis: 'Company research, built on filings.',
+    tail: 'Every number links back to its source.',
   },
   description:
-    'Onesheet combines institutional-grade fundamental research with automated portfolio tracking, giving our users an all-in-one terminal for investing.',
+    'Onesheet reads filings, disclosures and market data and keeps one sourced profile per company. Fintech teams use it through widgets, the API and MCP, and retail investors use it on Onesheet PRO.',
   tech: [
     'TS/React',
-    'Agentic data processing & Orchestration',
+    'LLM extraction & Orchestration',
     'Next.js',
     'APIs & Scraping',
     'VISX',
@@ -30,17 +30,17 @@ const oneSheetProject = {
   images: [
     {
       id: 1,
-      label: 'Onesheet PRO – Portfolio',
+      label: 'Onesheet PRO: Portfolio',
       image: '/onesheetImageA.png',
     },
     {
       id: 2,
-      label: 'Onesheet PRO – KPIs & Research',
+      label: 'Onesheet PRO: KPIs & Research',
       image: '/onesheetImageB.png',
     },
     {
       id: 3,
-      label: 'Onesheet PRO – Radar & Watchlist',
+      label: 'Onesheet PRO: Radar & Watchlist',
       image: '/onesheetImageC.png',
     },
   ],
@@ -188,13 +188,14 @@ export function FeaturedProjectsSection() {
             <div className="text-muted text-lg md:text-xl max-w-5xl mx-auto leading-relaxed space-y-4">
               <p className="text-base sm:text-lg md:text-xl md:whitespace-nowrap">
                 <span className="text-ink font-medium">{oneSheetProject.leadLine.emphasis}</span>
-                <span className="text-muted"> — </span>
+                <span className="text-muted"> </span>
                 {oneSheetProject.leadLine.tail}
               </p>
               <div className="border-t border-rule pt-4">
                 <p>
-                  Onesheet combines institutional-grade fundamental research with automated portfolio tracking, giving
-                  our users an <span className="text-ink font-semibold">all-in-one terminal for investing.</span>
+                  Onesheet reads filings, disclosures and market data and keeps one sourced profile per company. Fintech
+                  teams use it through widgets, the API and MCP, and retail investors use it on{' '}
+                  <span className="text-ink font-semibold">Onesheet PRO.</span>
                 </p>
               </div>
             </div>

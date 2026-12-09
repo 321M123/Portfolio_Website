@@ -29,7 +29,7 @@ export default function Support() {
           <AnimatedBorder>
             <header className="text-center border-b border-rule pb-6">
               <h1 className="text-4xl font-bold tracking-tight text-ink mb-4">App Support</h1>
-              <p className="text-muted">I&apos;m here to help you get the most out of my apps</p>
+              <p className="text-muted">Questions or problems with one of my apps? Send me an email.</p>
             </header>
           </AnimatedBorder>
         </FadeInOnScroll>
@@ -48,7 +48,7 @@ export default function Support() {
                 </svg>
                 Contact Support
               </h2>
-              <p className="text-muted mb-4">Need help? I&apos;m here to assist you with any questions or issues.</p>
+              <p className="text-muted mb-4">Tell me which app you&apos;re using and what went wrong, and I&apos;ll reply by email.</p>
               <div className="space-y-3">
                 <a href="mailto:mk@mikaelkortbaoui.dev" className={buttonVariants({ variant: 'primary', size: 'full' })}>
                   Email Support
@@ -85,7 +85,7 @@ export default function Support() {
                       <span className="text-ink font-medium">Response Time:</span> Within 48 hours
                     </p>
                     <p>
-                      <span className="text-ink font-medium">Time Zone:</span> Eastern Time (Montreal, UTC−5/UTC−4)
+                      <span className="text-ink font-medium">Time Zone:</span> Eastern Time (Montreal, UTC-5/UTC-4)
                     </p>
                     <p>
                       <span className="text-ink font-medium">Languages:</span> English, French, Spanish
