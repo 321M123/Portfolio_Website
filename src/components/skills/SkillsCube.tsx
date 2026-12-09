@@ -9,13 +9,13 @@ import {
   Lightformer,
   MeshTransmissionMaterial,
   PerformanceMonitor,
-  Text,
   useFBO,
 } from '@react-three/drei';
 import { RoundedBoxGeometry } from 'three-stdlib';
 import gsap from 'gsap';
 import { CubePuzzle, KEY_MOVES, type Axis, type Dir, type Layer, type Move, type PieceState } from '@/lib/cubePuzzle';
-import { GROUP_TINTS, type CubeController, type CubeSkill, type FallbackReason } from './cubeTypes';
+import { decalCanvas } from './cubeDecals';
+import { POOL_COLORS, type CubeController, type CubeSkill, type FallbackReason } from './cubeTypes';
 
 /* ------------------------------------------------------------------ constants */
 
@@ -28,7 +28,6 @@ const AXES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.
 const VIEW = { azimuth: 0.62, elevation: 0.38 };
 const FLOOR_Y = -1.95;
 
-const FONT = '/fonts/inter-latin-600.woff';
 const CENTRE = 13; // middle layer, middle row, middle column
 
 const IDLE_FLOAT_MS = 3500;
@@ -47,22 +46,19 @@ function quatFromRot(rot: PieceState['rot'], out: THREE.Quaternion) {
   return out.setFromRotationMatrix(tmpM4);
 }
 
-/**
- * Face that faces outward in the solved state, in piece-local space. Front layer
- * reads from the front, back layer from the back, middle layer from its side.
- */
-function labelPlacement(index: number): { position: [number, number, number]; rotation: [number, number, number] } {
-  const group = Math.floor(index / 9);
-  const i = index % 9;
-  const x = (i % 3) - 1;
-  const y = 1 - Math.floor(i / 3);
+/** The six faces of a piece (piece-local): every face carries the skill's decal. */
+const FACES: { position: [number, number, number]; rotation: [number, number, number] }[] = (() => {
   const o = HALF + 0.004;
-  if (group === 0) return { position: [0, 0, o], rotation: [0, 0, 0] };
-  if (group === 2) return { position: [0, 0, -o], rotation: [0, Math.PI, 0] };
-  if (x !== 0) return { position: [x * o, 0, 0], rotation: [0, (x * Math.PI) / 2, 0] };
-  if (y !== 0) return { position: [0, y * o, 0], rotation: [(-y * Math.PI) / 2, 0, 0] };
-  return { position: [0, 0, o], rotation: [0, 0, 0] }; // centre piece: seen through the front layer
-}
+  return [
+    { position: [0, 0, o], rotation: [0, 0, 0] },
+    { position: [0, 0, -o], rotation: [0, Math.PI, 0] },
+    { position: [o, 0, 0], rotation: [0, Math.PI / 2, 0] },
+    { position: [-o, 0, 0], rotation: [0, -Math.PI / 2, 0] },
+    { position: [0, o, 0], rotation: [-Math.PI / 2, 0, 0] },
+    { position: [0, -o, 0], rotation: [Math.PI / 2, 0, 0] },
+  ];
+})();
+const DECAL_SIZE = 0.8;
 
 /**
  * The page grid as seen behind the canvas, so the glass refracts the real background.
@@ -163,35 +159,78 @@ function Scene({
   const pieceRefs = useRef<(THREE.Group | null)[]>([]);
   const meshRefs = useRef<(THREE.Mesh | null)[]>([]);
   const matRefs = useRef<(THREE.MeshPhysicalMaterial | null)[]>([]);
-  const textRefs = useRef<({ fillOpacity: number } | null)[]>([]);
+  const decalRefs = useRef<(THREE.Group | null)[]>([]);
 
   const geometry = useMemo(() => new RoundedBoxGeometry(PIECE, PIECE, PIECE, 4, 0.11), []);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   // Cheap stand-ins used while rendering the shared transmission buffer: neighbouring
   // glass (and the centre piece) shows up refracted as faint tinted volumes.
+  // Each piece is tinted in its logo's brand colour.
+  const white = useMemo(() => new THREE.Color('#ffffff'), []);
   const proxyMats = useMemo(
     () =>
-      GROUP_TINTS.map(
-        (c) =>
+      skills.map(
+        (sk) =>
           new THREE.MeshStandardMaterial({
-            color: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.45),
+            color: new THREE.Color(sk.color).lerp(white, 0.2),
             roughness: 0.15,
             metalness: 0,
             transparent: true,
-            opacity: 0.22,
+            opacity: 0.32,
             depthWrite: false,
           })
       ),
-    []
+    [skills, white]
   );
-  const baseColors = useMemo(
-    () => GROUP_TINTS.map((c) => new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.915)),
-    []
+  const baseColors = useMemo(() => skills.map((sk) => new THREE.Color(sk.color).lerp(white, 0.42)), [skills, white]);
+  const attenuationColors = useMemo(() => skills.map((sk) => new THREE.Color(sk.color)), [skills]);
+
+  /* ---- face decals: logo + name, one texture per skill on all six faces */
+  const planeGeo = useMemo(() => new THREE.PlaneGeometry(DECAL_SIZE, DECAL_SIZE), []);
+  const decalMats = useMemo(
+    () =>
+      skills.map(
+        () =>
+          new THREE.MeshBasicMaterial({
+            transparent: true,
+            depthWrite: false,
+            toneMapped: false,
+            opacity: 0, // shown once the texture is drawn
+          })
+      ),
+    [skills]
   );
-  const attenuationColors = useMemo(
-    () => GROUP_TINTS.map((c) => new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.2)),
-    []
+  useEffect(() => {
+    let alive = true;
+    const textures: THREE.Texture[] = [];
+    const aniso = Math.min(8, gl.capabilities.getMaxAnisotropy());
+    skills.forEach((sk, i) => {
+      decalCanvas(sk)
+        .then((canvas) => {
+          if (!alive) return;
+          const tex = new THREE.CanvasTexture(canvas);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = aniso;
+          textures.push(tex);
+          decalMats[i].map = tex;
+          decalMats[i].opacity = 1;
+          decalMats[i].needsUpdate = true;
+          invalidate();
+        })
+        .catch((err) => console.warn('[skills-cube]', err));
+    });
+    return () => {
+      alive = false;
+      textures.forEach((t) => t.dispose());
+    };
+  }, [skills, decalMats, gl, invalidate]);
+  useEffect(
+    () => () => {
+      planeGeo.dispose();
+      decalMats.forEach((m) => m.dispose());
+    },
+    [planeGeo, decalMats]
   );
   const poolTexture = useMemo(() => (typeof document === 'undefined' ? null : makePoolTexture()), []);
   useEffect(
@@ -852,24 +891,23 @@ function Scene({
       if (emphasis.current[i] !== target) easing = true;
       const e = emphasis.current[i];
       const mat = matRefs.current[i];
-      const group = Math.floor(i / 9);
       pieceRefs.current[i]?.scale.setScalar(1 + Math.max(0, e) * 0.04);
       if (mat) {
         const k = e >= 0 ? 1 + e * 0.14 : 1 + e * 0.14;
-        mat.color.copy(baseColors[group]).multiplyScalar(k);
+        mat.color.copy(baseColors[i]).multiplyScalar(k);
         mat.envMapIntensity = e >= 0 ? 1 + e * 1.2 : 1 + e * 0.35;
       }
-      const txt = textRefs.current[i];
-      if (txt) txt.fillOpacity = e >= 0 ? 0.92 : 0.92 + e * 0.5;
+      const dm = decalMats[i];
+      if (dm.map) dm.opacity = e >= 0 ? 1 : 1 + e * 0.45;
     }
 
     // Shared buffer: glass swapped for cheap proxies, page colour behind.
     const { gl: renderer, scene, camera: cam } = state;
     const meshes = meshRefs.current;
-    const texts = textRefs.current as unknown as (THREE.Object3D | null)[];
+    const texts = decalRefs.current;
     for (let i = 0; i < 27; i++) {
       const m = meshes[i];
-      if (m) m.material = proxyMats[Math.floor(i / 9)];
+      if (m) m.material = proxyMats[i];
       // Labels sit on the glass surface and are drawn directly; only the centre one,
       // buried inside, is seen through the glass. This avoids ghost copies under labels.
       const tx = texts[i];
@@ -927,8 +965,6 @@ function Scene({
 
       <group ref={rootRef}>
         {skills.map((s) => {
-          const label = labelPlacement(s.index);
-          const group = s.groupIndex;
           return (
             <group key={s.index} ref={(g) => void (pieceRefs.current[s.index] = g)}>
               <mesh
@@ -951,27 +987,16 @@ function Scene({
                   distortion={0}
                   clearcoat={0.6}
                   clearcoatRoughness={0.04}
-                  color={baseColors[group]}
-                  attenuationColor={attenuationColors[group]}
-                  attenuationDistance={2.2}
+                  color={baseColors[s.index]}
+                  attenuationColor={attenuationColors[s.index]}
+                  attenuationDistance={1.25}
                 />
               </mesh>
-              <Text
-                ref={(t: { fillOpacity: number } | null) => void (textRefs.current[s.index] = t)}
-                font={FONT}
-                position={label.position}
-                rotation={label.rotation}
-                fontSize={coarse ? 0.112 : 0.105}
-                maxWidth={0.78}
-                lineHeight={1.1}
-                textAlign="center"
-                anchorX="center"
-                anchorY="middle"
-                color="#111111"
-                fillOpacity={0.92}
-                onSync={() => invalidate()}>
-                {s.name}
-              </Text>
+              <group ref={(g) => void (decalRefs.current[s.index] = g)}>
+                {FACES.map((f, fi) => (
+                  <mesh key={fi} geometry={planeGeo} material={decalMats[s.index]} position={f.position} rotation={f.rotation} />
+                ))}
+              </group>
             </group>
           );
         })}
@@ -982,11 +1007,11 @@ function Scene({
         <group position={[0, FLOOR_Y + 0.002, 0]} rotation-x={-Math.PI / 2}>
           <mesh position={[1.25, -0.9, 0]} scale={[3.6, 2.3, 1]}>
             <planeGeometry />
-            <meshBasicMaterial map={poolTexture} color={GROUP_TINTS[1]} transparent opacity={0.16} depthWrite={false} toneMapped={false} />
+            <meshBasicMaterial map={poolTexture} color={POOL_COLORS[0]} transparent opacity={0.14} depthWrite={false} toneMapped={false} />
           </mesh>
           <mesh position={[-1.1, 0.7, 0]} scale={[3.2, 2.1, 1]}>
             <planeGeometry />
-            <meshBasicMaterial map={poolTexture} color={GROUP_TINTS[2]} transparent opacity={0.14} depthWrite={false} toneMapped={false} />
+            <meshBasicMaterial map={poolTexture} color={POOL_COLORS[1]} transparent opacity={0.13} depthWrite={false} toneMapped={false} />
           </mesh>
         </group>
       )}

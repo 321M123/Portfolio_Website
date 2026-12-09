@@ -6,7 +6,7 @@ import { skillGroups } from '@/data/skills';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { SkillCards } from './SkillCards';
-import { GROUP_TINTS, type CubeController, type CubeSkill, type FallbackReason } from './cubeTypes';
+import { type CubeController, type CubeSkill, type FallbackReason } from './cubeTypes';
 
 const SkillsCube = dynamic(() => import('./SkillsCube'), { ssr: false });
 
@@ -37,6 +37,8 @@ export function SkillsSection() {
           name: s.name,
           description: s.description,
           projects: s.projects,
+          logos: s.logos,
+          color: s.color,
         }))
       ),
     []
@@ -144,14 +146,14 @@ export function SkillsSection() {
         {focused ? (
           <>
             <p className={cn(label, 'flex items-center gap-2 text-muted')}>
-              <span className="inline-block h-2 w-2" style={{ backgroundColor: GROUP_TINTS[focused.groupIndex] }} />
+              <span className="inline-block h-2 w-2" style={{ backgroundColor: focused.color }} />
               {focused.groupTitle}
             </p>
             <p className="mt-2 text-xl font-semibold tracking-tight text-ink">{focused.name}</p>
             <p className="mt-1 text-sm text-muted">{focused.description}</p>
             <p className="mt-3 text-sm text-ink">
               <span className={cn(label, 'mr-2 text-accent')}>Used in</span>
-              {focused.projects.length ? focused.projects.join(', ') : 'Robotics coursework and personal builds'}
+              {focused.projects.length ? focused.projects.join(', ') : 'Personal projects and coursework'}
             </p>
           </>
         ) : (

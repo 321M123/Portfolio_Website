@@ -3,7 +3,6 @@ import {
   Activity,
   Atom,
   Bird,
-  Bot,
   Box,
   BrainCircuit,
   ChartCandlestick,
@@ -14,7 +13,6 @@ import {
   CreditCard,
   Database,
   FileCode,
-  FileText,
   FileType2,
   Globe,
   Layout,
@@ -23,7 +21,9 @@ import {
   ScanSearch,
   Server,
   Shield,
+  Smile,
   Smartphone,
+  Table,
   Workflow,
   Zap,
 } from 'lucide-react';
@@ -35,6 +35,10 @@ export type Skill = {
   icon: ReactNode;
   /** Titles of projects on this page where the skill was used (matches `projects` in page.tsx, plus 'Onesheet'). */
   projects: string[];
+  /** Logo files in /public/logos (one or two marks), shown on every face of the cube piece. */
+  logos: string[];
+  /** Brand colour of the logo; tints the piece's glass. */
+  color: string;
 };
 
 export type SkillGroup = {
@@ -56,6 +60,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Web apps, scraping & APIs',
         icon: icon(FileCode),
         projects: ['Voice and Chat App', 'Arbitrage Algorithm for Decentralized Exchanges'],
+        logos: ['javascript'],
+        color: '#F7DF1E',
       },
       {
         id: 'typescript',
@@ -63,6 +69,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Frontend, backend & APIs',
         icon: icon(FileType2),
         projects: ['Onesheet', 'Productivity App for Developers', 'Pythia'],
+        logos: ['typescript'],
+        color: '#3178C6',
       },
       {
         id: 'python',
@@ -74,6 +82,8 @@ export const skillGroups: SkillGroup[] = [
           </span>
         ),
         projects: ['Filing Ingestion Pipeline', 'AI Model for Digit Recognition'],
+        logos: ['python'],
+        color: '#3776AB',
       },
       {
         id: 'react',
@@ -81,6 +91,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Web apps & sites',
         icon: icon(Atom),
         projects: ['Onesheet', 'Pythia', 'Voice and Chat App'],
+        logos: ['react', 'nextjs'],
+        color: '#61DAFB',
       },
       {
         id: 'react-native',
@@ -88,6 +100,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Mobile apps',
         icon: icon(Smartphone),
         projects: ['Onesheet'],
+        logos: ['react'],
+        color: '#20A4C8',
       },
       {
         id: 'swift',
@@ -95,6 +109,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'iOS apps',
         icon: icon(Bird),
         projects: ['ShortMap - Route Optimization App'],
+        logos: ['swift'],
+        color: '#F05138',
       },
       {
         id: 'html-css',
@@ -102,6 +118,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Layout & styling',
         icon: icon(Layout),
         projects: ['Studios Lumen', 'Trimestre', 'Onesheet'],
+        logos: ['html5', 'tailwindcss'],
+        color: '#E34F26',
       },
       {
         id: 'cpp',
@@ -109,6 +127,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Robotics & embedded',
         icon: icon(Cpu),
         projects: [],
+        logos: ['cplusplus', 'arduino'],
+        color: '#00878F',
       },
       {
         id: 'solidity',
@@ -116,6 +136,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Ethereum smart contracts',
         icon: icon(Shield),
         projects: ['Arbitrage Algorithm for Decentralized Exchanges'],
+        logos: ['solidity'],
+        color: '#7B7FD9',
       },
     ],
   },
@@ -129,13 +151,17 @@ export const skillGroups: SkillGroup[] = [
         description: 'Pipeline orchestration & backfills',
         icon: icon(Workflow),
         projects: ['Filing Ingestion Pipeline'],
+        logos: ['dagster'],
+        color: '#4F43DD',
       },
       {
-        id: 'docling',
-        name: 'Docling',
-        description: 'Filings & PDFs to markdown',
-        icon: icon(FileText),
-        projects: ['Filing Ingestion Pipeline'],
+        id: 'huggingface',
+        name: 'Hugging Face',
+        description: 'Open models & datasets',
+        icon: icon(Smile),
+        projects: [],
+        logos: ['huggingface'],
+        color: '#FFD21E',
       },
       {
         id: 'bedrock',
@@ -143,13 +169,17 @@ export const skillGroups: SkillGroup[] = [
         description: 'LLM extraction from filings',
         icon: icon(BrainCircuit),
         projects: ['Filing Ingestion Pipeline', 'Onesheet'],
+        logos: ['bedrock'],
+        color: '#01A88D',
       },
       {
-        id: 'claude-api',
-        name: 'Claude API',
-        description: 'Tool-use agents that read reports',
-        icon: icon(Bot),
-        projects: ['Filing Ingestion Pipeline', 'Studios Lumen'],
+        id: 'numpy-pandas',
+        name: 'NumPy & Pandas',
+        description: 'Arrays, dataframes & analysis',
+        icon: icon(Table),
+        projects: ['AI Model for Digit Recognition'],
+        logos: ['numpy', 'pandas'],
+        color: '#E70488',
       },
       {
         id: 'langfuse',
@@ -157,6 +187,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'LLM tracing & evals',
         icon: icon(Activity),
         projects: ['Filing Ingestion Pipeline'],
+        logos: ['langfuse'],
+        color: '#FF5D5F',
       },
       {
         id: 'postgres',
@@ -164,6 +196,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Catalogs & time-series metrics',
         icon: icon(Database),
         projects: ['Filing Ingestion Pipeline'],
+        logos: ['postgresql', 'timescale'],
+        color: '#4169E1',
       },
       {
         id: 'mongodb',
@@ -171,6 +205,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'App data & user accounts',
         icon: icon(Leaf),
         projects: ['Onesheet', 'Voice and Chat App'],
+        logos: ['mongodb'],
+        color: '#00ED64',
       },
       {
         id: 'graph',
@@ -178,6 +214,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Company clustering with kNN & Louvain',
         icon: icon(Network),
         projects: ['Onesheet'],
+        logos: ['network'],
+        color: '#A855F7',
       },
       {
         id: 'playwright',
@@ -185,6 +223,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Scraping & browser tests',
         icon: icon(ScanSearch),
         projects: ['Filing Ingestion Pipeline', 'Onesheet'],
+        logos: ['playwright'],
+        color: '#2EAD33',
       },
     ],
   },
@@ -198,6 +238,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'APIs & backends',
         icon: icon(Server),
         projects: ['Onesheet', 'Voice and Chat App'],
+        logos: ['nodejs'],
+        color: '#5FA04E',
       },
       {
         id: 'aws',
@@ -205,6 +247,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'S3, RDS, CloudWatch, WAF & Route 53',
         icon: icon(Cloud),
         projects: ['Filing Ingestion Pipeline', 'Onesheet'],
+        logos: ['aws'],
+        color: '#FF9900',
       },
       {
         id: 'docker',
@@ -212,6 +256,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Containers & batched runs',
         icon: icon(Container),
         projects: ['Filing Ingestion Pipeline', 'Onesheet'],
+        logos: ['docker'],
+        color: '#2496ED',
       },
       {
         id: 'cloudflare',
@@ -219,6 +265,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Pages, DNS & hosting',
         icon: icon(Globe),
         projects: ['Studios Lumen'],
+        logos: ['cloudflare'],
+        color: '#F38020',
       },
       {
         id: 'redis',
@@ -226,6 +274,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Caching',
         icon: icon(Zap),
         projects: ['Onesheet'],
+        logos: ['redis'],
+        color: '#FF4438',
       },
       {
         id: 'stripe',
@@ -233,6 +283,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'Subscriptions & payments',
         icon: icon(CreditCard),
         projects: ['Onesheet'],
+        logos: ['stripe'],
+        color: '#635BFF',
       },
       {
         id: 'brokerage',
@@ -240,6 +292,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'SnapTrade & Alpaca portfolios',
         icon: icon(ChartCandlestick),
         projects: ['Onesheet', 'Trimestre'],
+        logos: ['chart-candlestick'],
+        color: '#CA8A04',
       },
       {
         id: 'blender',
@@ -247,6 +301,8 @@ export const skillGroups: SkillGroup[] = [
         description: '3D motion & web animation',
         icon: icon(Box),
         projects: ['Studios Lumen'],
+        logos: ['blender'],
+        color: '#E87D0D',
       },
       {
         id: 'gen-video',
@@ -254,6 +310,8 @@ export const skillGroups: SkillGroup[] = [
         description: 'fal & Grok, from Blender blockouts',
         icon: icon(Clapperboard),
         projects: ['Studios Lumen'],
+        logos: ['clapperboard'],
+        color: '#EC4899',
       },
     ],
   },

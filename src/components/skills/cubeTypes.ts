@@ -8,6 +8,10 @@ export type CubeSkill = {
   name: string;
   description: string;
   projects: string[];
+  /** Logo files in /public/logos. */
+  logos: string[];
+  /** Brand colour; tints the piece's glass. */
+  color: string;
 };
 
 export type CubeController = {
@@ -20,5 +24,5 @@ export type CubeController = {
 
 export type FallbackReason = 'slow' | 'context-lost';
 
-/** Tints per group: graphite, accent slate blue, warm muted amber. */
-export const GROUP_TINTS = ['#1f2933', '#3a5a7a', '#9a6b2f'] as const;
+/** Colours of the two soft light pools under the cube (fake caustics). */
+export const POOL_COLORS = ['#4F43DD', '#F38020'] as const;
