@@ -7,7 +7,6 @@ import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { SkillCards } from './SkillCards';
 import { decalCanvas } from './cubeDecals';
-import { lookFromUrl } from './cubeLooks';
 import { type CubeController, type CubeSkill, type FallbackReason } from './cubeTypes';
 
 const SkillsCube = dynamic(() => import('./SkillsCube'), { ssr: false });
@@ -70,8 +69,7 @@ export function SkillsSection() {
     let cancelled = false;
     const start = () => {
       if (cancelled) return;
-      const look = lookFromUrl();
-      skills.forEach((s) => void decalCanvas(s, look).catch(() => {})); // draw logo decals now
+      skills.forEach((s) => void decalCanvas(s).catch(() => {})); // draw logo decals now
       setMode('cube');
     };
     const hasIdle = 'requestIdleCallback' in window;

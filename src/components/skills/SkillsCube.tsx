@@ -15,7 +15,7 @@ import { RoundedBoxGeometry } from 'three-stdlib';
 import gsap from 'gsap';
 import { CubePuzzle, KEY_MOVES, type Axis, type Dir, type Layer, type Move, type PieceState } from '@/lib/cubePuzzle';
 import { decalCanvas } from './cubeDecals';
-import { lookFromUrl } from './cubeLooks';
+import { LOOK } from './cubeLooks';
 import { POOL_COLORS, type CubeController, type CubeSkill, type FallbackReason } from './cubeTypes';
 
 /* ------------------------------------------------------------------ constants */
@@ -164,13 +164,13 @@ function Scene({
   const matRefs = useRef<(THREE.MeshPhysicalMaterial | null)[]>([]);
   const decalRefs = useRef<(THREE.Group | null)[]>([]);
 
-  const geometry = useMemo(() => new RoundedBoxGeometry(PIECE, PIECE, PIECE, 4, lookFromUrl().radius), []);
+  const geometry = useMemo(() => new RoundedBoxGeometry(PIECE, PIECE, PIECE, 4, LOOK.radius), []);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   // Cheap stand-ins used while rendering the shared transmission buffer: neighbouring
   // glass (and the centre piece) shows up refracted as faint tinted volumes.
   // Each piece is tinted in its logo's brand colour (how strongly depends on the look).
-  const look = useMemo(lookFromUrl, []);
+  const look = LOOK;
   const white = useMemo(() => new THREE.Color('#ffffff'), []);
   const mixTarget = useMemo(() => new THREE.Color(look.glass.mixTarget), [look]);
   const proxyMats = useMemo(
@@ -214,7 +214,7 @@ function Scene({
     const textures: THREE.Texture[] = [];
     const aniso = Math.min(8, gl.capabilities.getMaxAnisotropy());
     skills.forEach((sk, i) => {
-      decalCanvas(sk, look)
+      decalCanvas(sk)
         .then((canvas) => {
           if (!alive) return;
           const tex = new THREE.CanvasTexture(canvas);
