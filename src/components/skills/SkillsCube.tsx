@@ -1,0 +1,947 @@
+'use client';
+
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from 'react';
+import * as THREE from 'three';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import {
+  ContactShadows,
+  Environment,
+  Lightformer,
+  MeshTransmissionMaterial,
+  PerformanceMonitor,
+  Text,
+  useFBO,
+} from '@react-three/drei';
+import { RoundedBoxGeometry } from 'three-stdlib';
+import gsap from 'gsap';
+import { CubePuzzle, KEY_MOVES, type Axis, type Dir, type Layer, type Move, type PieceState } from '@/lib/cubePuzzle';
+import { GROUP_TINTS, type CubeController, type CubeSkill, type FallbackReason } from './cubeTypes';
+
+/* ------------------------------------------------------------------ constants */
+
+const PIECE = 0.94; // piece edge
+const SPACING = 1.04; // centre-to-centre (gap = 0.1)
+const HALF = PIECE / 2;
+const QUARTER = Math.PI / 2;
+const AXES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+
+const VIEW = { azimuth: 0.62, elevation: 0.38 };
+const FLOOR_Y = -1.95;
+
+const FONT = '/fonts/inter-latin-600.woff';
+const CENTRE = 13; // middle layer, middle row, middle column
+
+const IDLE_FLOAT_MS = 3500;
+const IDLE_AUTOTURN_MS = 12000;
+const AUTOTURN_EVERY_MS = 6000;
+
+type Quality = { samples: number; fboScale: number };
+const QUALITY_HIGH: Quality = { samples: 6, fboScale: 0.6 };
+const QUALITY_LOW: Quality = { samples: 3, fboScale: 0.4 };
+
+/* ------------------------------------------------------------------ helpers */
+
+const tmpM4 = new THREE.Matrix4();
+function quatFromRot(rot: PieceState['rot'], out: THREE.Quaternion) {
+  tmpM4.set(rot[0], rot[1], rot[2], 0, rot[3], rot[4], rot[5], 0, rot[6], rot[7], rot[8], 0, 0, 0, 0, 1);
+  return out.setFromRotationMatrix(tmpM4);
+}
+
+/**
+ * Face that faces outward in the solved state, in piece-local space. Front layer
+ * reads from the front, back layer from the back, middle layer from its side.
+ */
+function labelPlacement(index: number): { position: [number, number, number]; rotation: [number, number, number] } {
+  const group = Math.floor(index / 9);
+  const i = index % 9;
+  const x = (i % 3) - 1;
+  const y = 1 - Math.floor(i / 3);
+  const o = HALF + 0.004;
+  if (group === 0) return { position: [0, 0, o], rotation: [0, 0, 0] };
+  if (group === 2) return { position: [0, 0, -o], rotation: [0, Math.PI, 0] };
+  if (x !== 0) return { position: [x * o, 0, 0], rotation: [0, (x * Math.PI) / 2, 0] };
+  if (y !== 0) return { position: [0, y * o, 0], rotation: [(-y * Math.PI) / 2, 0, 0] };
+  return { position: [0, 0, o], rotation: [0, 0, 0] }; // centre piece: seen through the front layer
+}
+
+/**
+ * The page grid as seen behind the canvas, so the glass refracts the real background.
+ * Grid lines sit every 32 CSS px from the document origin (body background).
+ */
+function makeGridTexture(el: HTMLElement, width: number, height: number) {
+  const rect = el.getBoundingClientRect();
+  const left = rect.left + window.scrollX;
+  const top = rect.top + window.scrollY;
+  const scale = 2;
+  const c = document.createElement('canvas');
+  c.width = Math.max(2, Math.round(width * scale));
+  c.height = Math.max(2, Math.round(height * scale));
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#dcdcdc';
+  for (let x = (32 - (left % 32)) % 32; x < width; x += 32) g.fillRect(x * scale, 0, 1.5 * scale, c.height);
+  for (let y = (32 - (top % 32)) % 32; y < height; y += 32) g.fillRect(0, y * scale, c.width, 1.5 * scale);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.minFilter = THREE.LinearFilter;
+  t.generateMipmaps = false;
+  return t;
+}
+
+function makePoolTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.45, 'rgba(255,255,255,0.45)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/* ------------------------------------------------------------------ scene */
+
+type SceneProps = {
+  skills: CubeSkill[];
+  quality: Quality;
+  active: boolean;
+  allowFallback: boolean;
+  coarse: boolean;
+  controllerRef: RefObject<CubeController | null>;
+  onFocus: (index: number | null, source: 'hover' | 'tap') => void;
+  onFallback: (reason: FallbackReason) => void;
+  onHistory: (moves: number) => void;
+};
+
+type DragState =
+  | { kind: 'orbit'; x: number; y: number; pointerId: number }
+  | { kind: 'hold'; pointerId: number }
+  | {
+      kind: 'piece';
+      pointerId: number;
+      index: number;
+      x: number;
+      y: number;
+      normal: THREE.Vector3; // cube-local, axis aligned
+      point: THREE.Vector3; // cube-local hit point
+      twist: null | {
+        axis: Axis;
+        layer: Layer;
+        axisSign: number;
+        screenDir: THREE.Vector2; // unit screen direction of +u
+        pxPerUnit: number;
+        angle: number;
+        members: number[];
+      };
+    };
+
+function Scene({ skills, quality, active, allowFallback, coarse, controllerRef, onFocus, onFallback, onHistory }: SceneProps) {
+  const { gl, camera, size, invalidate, viewport } = useThree();
+  const puzzle = useMemo(() => new CubePuzzle(), []);
+
+  const rootRef = useRef<THREE.Group>(null);
+  const pieceRefs = useRef<(THREE.Group | null)[]>([]);
+  const meshRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const matRefs = useRef<(THREE.MeshPhysicalMaterial | null)[]>([]);
+  const textRefs = useRef<({ fillOpacity: number } | null)[]>([]);
+
+  const geometry = useMemo(() => new RoundedBoxGeometry(PIECE, PIECE, PIECE, 4, 0.11), []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+
+  // Cheap stand-ins used while rendering the shared transmission buffer: neighbouring
+  // glass (and the centre piece) shows up refracted as faint tinted volumes.
+  const proxyMats = useMemo(
+    () =>
+      GROUP_TINTS.map(
+        (c) =>
+          new THREE.MeshStandardMaterial({
+            color: new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.45),
+            roughness: 0.15,
+            metalness: 0,
+            transparent: true,
+            opacity: 0.22,
+            depthWrite: false,
+          })
+      ),
+    []
+  );
+  const baseColors = useMemo(
+    () => GROUP_TINTS.map((c) => new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.915)),
+    []
+  );
+  const attenuationColors = useMemo(
+    () => GROUP_TINTS.map((c) => new THREE.Color(c).lerp(new THREE.Color('#ffffff'), 0.2)),
+    []
+  );
+  const poolTexture = useMemo(() => (typeof document === 'undefined' ? null : makePoolTexture()), []);
+
+  /* ---- page grid behind the glass (buffer background) */
+  const [gridTex, setGridTex] = useState<THREE.Texture | null>(null);
+  useEffect(() => {
+    const make = () => setGridTex((old) => {
+      old?.dispose();
+      return makeGridTexture(gl.domElement, size.width, size.height);
+    });
+    make();
+    // Layout above the canvas can shift as fonts and images load.
+    const id = setTimeout(make, 1500);
+    return () => clearTimeout(id);
+  }, [gl, size.width, size.height]);
+
+  /* ---- shared transmission buffer */
+  const fboW = Math.max(256, Math.min(1280, Math.round(size.width * viewport.dpr * quality.fboScale)));
+  const fboH = Math.max(256, Math.min(1280, Math.round(size.height * viewport.dpr * quality.fboScale)));
+  const fbo = useFBO(fboW, fboH, { samples: 0, depthBuffer: true });
+
+  /* ---- camera orbit */
+  const view = useRef({ ...VIEW });
+  const placeCamera = useCallback(() => {
+    const aspect = size.width / Math.max(1, size.height);
+    const dist = 10.4 / Math.min(1, Math.pow(aspect, 0.85));
+    const { azimuth, elevation } = view.current;
+    camera.position.set(
+      dist * Math.cos(elevation) * Math.sin(azimuth),
+      dist * Math.sin(elevation),
+      dist * Math.cos(elevation) * Math.cos(azimuth)
+    );
+    camera.lookAt(0, -0.15, 0);
+    camera.updateMatrixWorld();
+  }, [camera, size.width, size.height]);
+  useEffect(() => {
+    placeCamera();
+    invalidate();
+  }, [placeCamera, invalidate]);
+
+  /* ---- applying state to the scene graph */
+  const tmpQ = useMemo(() => new THREE.Quaternion(), []);
+  const tmpQ2 = useMemo(() => new THREE.Quaternion(), []);
+  const tmpV = useMemo(() => new THREE.Vector3(), []);
+
+  const placePiece = useCallback(
+    (p: PieceState, layerQ?: THREE.Quaternion) => {
+      const g = pieceRefs.current[p.id];
+      if (!g) return;
+      tmpV.set(p.pos[0] * SPACING, p.pos[1] * SPACING, p.pos[2] * SPACING);
+      quatFromRot(p.rot, tmpQ2);
+      if (layerQ) {
+        tmpV.applyQuaternion(layerQ);
+        tmpQ2.premultiply(layerQ);
+      }
+      g.position.copy(tmpV);
+      g.quaternion.copy(tmpQ2);
+    },
+    [tmpQ2, tmpV]
+  );
+
+  const applyAll = useCallback(() => {
+    for (const p of puzzle.pieces) placePiece(p);
+    invalidate();
+  }, [puzzle, placePiece, invalidate]);
+
+  /** Virtual pivot: rotates the members of one layer by `angle` about the positive axis. */
+  const setLayerAngle = useCallback(
+    (members: number[], axis: Axis, angle: number) => {
+      tmpQ.setFromAxisAngle(AXES[axis], angle);
+      for (const id of members) placePiece(puzzle.pieces[id], tmpQ);
+      invalidate();
+    },
+    [puzzle, placePiece, tmpQ, invalidate]
+  );
+
+  useEffect(() => {
+    applyAll();
+  }, [applyAll]);
+
+  /* ---- move queue */
+  const busy = useRef(false);
+  const queue = useRef<{ move: Move; duration: number; ease: string }[]>([]);
+  const animating = useRef(false);
+
+  const commit = useCallback(
+    (move: Move, quarters = 1) => {
+      for (let i = 0; i < quarters; i++) puzzle.apply(move);
+      applyAll();
+      onHistory(puzzle.history.length);
+    },
+    [puzzle, applyAll, onHistory]
+  );
+
+  const runQueue = useCallback(() => {
+    if (busy.current) return;
+    const next = queue.current.shift();
+    if (!next) return;
+    busy.current = true;
+    animating.current = true;
+    const { move, duration, ease } = next;
+    const members = puzzle.layerPieces(move.axis, move.layer).map((p) => p.id);
+    const tween = { a: 0 };
+    gsap.to(tween, {
+      a: move.dir * QUARTER,
+      duration,
+      ease,
+      onUpdate: () => setLayerAngle(members, move.axis, tween.a),
+      onComplete: () => {
+        commit(move);
+        busy.current = false;
+        animating.current = false;
+        runQueue();
+      },
+    });
+  }, [puzzle, setLayerAngle, commit]);
+
+  const enqueue = useCallback(
+    (moves: Move[], duration: number, ease = 'power2.inOut') => {
+      for (const move of moves) queue.current.push({ move, duration, ease });
+      runQueue();
+    },
+    [runQueue]
+  );
+
+  /* ---- idle life */
+  const lastInteraction = useRef(performance.now());
+  const autoStack = useRef<Move[]>([]);
+  const lastAuto = useRef(0);
+  /** Any interaction pauses idle life; `changesCube` also forgets pending auto-turns. */
+  const touch = useCallback((changesCube = false) => {
+    lastInteraction.current = performance.now();
+    if (changesCube) autoStack.current = [];
+  }, []);
+
+  /* ---- view tweens */
+  const tweenView = useCallback(
+    (to: { azimuth: number; elevation: number }, duration = 0.8) => {
+      gsap.to(view.current, {
+        ...to,
+        duration,
+        ease: 'power3.inOut',
+        onUpdate: () => {
+          placeCamera();
+          invalidate();
+        },
+      });
+    },
+    [placeCamera, invalidate]
+  );
+
+  /* ---- controller exposed to the DOM UI */
+  useImperativeHandle(
+    controllerRef,
+    () => ({
+      scramble: () => {
+        touch(true);
+        const last = puzzle.history[puzzle.history.length - 1];
+        enqueue(CubePuzzle.randomMoves(16, Math.random, last), 0.16, 'power1.inOut');
+      },
+      sort: () => {
+        touch(true);
+        if (busy.current || queue.current.length) {
+          queue.current = [];
+        }
+        const run = () => {
+          if (busy.current) return void setTimeout(run, 50);
+          const moves = [...puzzle.history].reverse().map((m) => ({ ...m, dir: (m.dir === 1 ? -1 : 1) as Dir }));
+          // Keep the whole replay around three seconds.
+          const d = Math.max(0.07, Math.min(0.28, 3 / Math.max(1, moves.length)));
+          enqueue(moves, d, 'power1.inOut');
+        };
+        run();
+      },
+      resetView: () => {
+        touch();
+        tweenView(VIEW);
+      },
+      rotateView: () => {
+        touch();
+        tweenView({ azimuth: view.current.azimuth + QUARTER, elevation: view.current.elevation }, 0.7);
+      },
+      move: (move: Move) => {
+        touch(true);
+        enqueue([move], 0.3);
+      },
+    }),
+    [puzzle, enqueue, tweenView, touch]
+  );
+
+  /* ---- picking */
+  const raycaster = useMemo(() => new THREE.Raycaster(), []);
+  const ndc = useMemo(() => new THREE.Vector2(), []);
+  const pick = useCallback(
+    (clientX: number, clientY: number) => {
+      const rect = gl.domElement.getBoundingClientRect();
+      ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const meshes = meshRefs.current.filter(Boolean) as THREE.Mesh[];
+      const hit = raycaster.intersectObjects(meshes, false)[0];
+      if (!hit || !hit.face) return null;
+      return { index: hit.object.userData.index as number, hit };
+    },
+    [gl, camera, raycaster, ndc]
+  );
+
+  /** Every piece under the pointer, front to back (to look through the glass). */
+  const pickAll = useCallback(
+    (clientX: number, clientY: number) => {
+      const rect = gl.domElement.getBoundingClientRect();
+      ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const meshes = meshRefs.current.filter(Boolean) as THREE.Mesh[];
+      const out: number[] = [];
+      for (const h of raycaster.intersectObjects(meshes, false)) {
+        const i = h.object.userData.index as number;
+        if (!out.includes(i)) out.push(i);
+      }
+      return out;
+    },
+    [gl, camera, raycaster, ndc]
+  );
+
+  const toScreen = useCallback(
+    (local: THREE.Vector3) => {
+      const v = local.clone();
+      rootRef.current!.localToWorld(v);
+      v.project(camera);
+      return new THREE.Vector2(((v.x + 1) / 2) * size.width, ((1 - v.y) / 2) * size.height);
+    },
+    [camera, size.width, size.height]
+  );
+
+  /* ---- hover / focus visuals */
+  const hovered = useRef<number | null>(null);
+  const emphasis = useRef<number[]>(new Array(27).fill(0)); // -1 dim .. 1 bright
+
+  const setHovered = useCallback(
+    (index: number | null, source: 'hover' | 'tap') => {
+      if (hovered.current === index) return;
+      hovered.current = index;
+      onFocus(index, source);
+      invalidate();
+    },
+    [onFocus, invalidate]
+  );
+
+  /* ---- pointer handling (native, so touch scrolling can be decided per gesture) */
+  const drag = useRef<DragState | null>(null);
+  const hoverRaf = useRef(0);
+  const deeper = useRef<{ x: number; y: number; stack: number[]; depth: number; timer: ReturnType<typeof setTimeout> | null }>({
+    x: 0,
+    y: 0,
+    stack: [],
+    depth: 0,
+    timer: null,
+  });
+
+  useEffect(() => {
+    const el = gl.domElement;
+    el.style.touchAction = 'pan-y pinch-zoom';
+    const dpState = deeper.current;
+
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const picked = pick(e.clientX, e.clientY);
+      touch();
+      if (picked && !busy.current && queue.current.length === 0) {
+        const root = rootRef.current!;
+        const inv = root.matrixWorld.clone().invert();
+        const point = picked.hit.point.clone().applyMatrix4(inv);
+        const n = picked.hit.face!.normal.clone().transformDirection(picked.hit.object.matrixWorld);
+        n.transformDirection(inv);
+        const ax = Math.abs(n.x) > Math.abs(n.y) ? (Math.abs(n.x) > Math.abs(n.z) ? 0 : 2) : Math.abs(n.y) > Math.abs(n.z) ? 1 : 2;
+        const normal = new THREE.Vector3();
+        normal.setComponent(ax, Math.sign(n.getComponent(ax)) || 1);
+        drag.current = { kind: 'piece', pointerId: e.pointerId, index: picked.index, x: e.clientX, y: e.clientY, normal, point, twist: null };
+        el.setPointerCapture(e.pointerId);
+      } else if (picked) {
+        // A turn is still animating: hold the gesture so a touch on a piece never scrolls.
+        drag.current = { kind: 'hold', pointerId: e.pointerId };
+      } else if (e.pointerType !== 'touch') {
+        drag.current = { kind: 'orbit', pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+        el.setPointerCapture(e.pointerId);
+        el.style.cursor = 'grabbing';
+      } else {
+        drag.current = null;
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      // pointerdown already ran: a touch that starts on a piece twists instead of scrolling.
+      if (drag.current && drag.current.kind !== 'orbit') e.preventDefault();
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (drag.current && drag.current.kind !== 'orbit') e.preventDefault();
+    };
+
+    const onMove = (e: PointerEvent) => {
+      const d = drag.current;
+      if (!d || d.pointerId !== e.pointerId) {
+        if (e.pointerType === 'mouse' && !drag.current) {
+          cancelAnimationFrame(hoverRaf.current);
+          const { clientX, clientY } = e;
+          touch();
+          hoverRaf.current = requestAnimationFrame(() => {
+            const stack = pickAll(clientX, clientY);
+            el.style.cursor = stack.length ? 'pointer' : 'grab';
+            const dp = deeper.current;
+            if (dp.timer) clearTimeout(dp.timer);
+            if (dp.stack[0] !== stack[0] || Math.hypot(clientX - dp.x, clientY - dp.y) > 6) {
+              Object.assign(dp, { x: clientX, y: clientY, stack, depth: 0 });
+              setHovered(stack.length ? stack[0] : null, 'hover');
+            }
+            // Holding still looks one piece deeper into the glass, down to the back.
+            const step = () => {
+              if (dp.depth >= dp.stack.length - 1 || drag.current) return;
+              dp.depth += 1;
+              setHovered(dp.stack[dp.depth], 'hover');
+              dp.timer = setTimeout(step, 1100);
+            };
+            if (stack.length > 1) dp.timer = setTimeout(step, 1100);
+          });
+        }
+        return;
+      }
+      touch();
+      if (d.kind === 'hold') return;
+      if (d.kind === 'orbit') {
+        const dx = e.clientX - d.x;
+        const dy = e.clientY - d.y;
+        d.x = e.clientX;
+        d.y = e.clientY;
+        view.current.azimuth -= dx * 0.008;
+        view.current.elevation = THREE.MathUtils.clamp(view.current.elevation + dy * 0.006, -0.35, 1.25);
+        placeCamera();
+        invalidate();
+        return;
+      }
+      const dx = e.clientX - d.x;
+      const dy = e.clientY - d.y;
+      if (!d.twist) {
+        if (Math.hypot(dx, dy) < 7) return;
+        // The two directions you can slide across this face; pick the one closest to the drag.
+        const drag2 = new THREE.Vector2(dx, dy).normalize();
+        const start = toScreen(d.point);
+        let best: { u: THREE.Vector3; dot: number; dir: THREE.Vector2; len: number } | null = null;
+        for (let k = 0; k < 3; k++) {
+          if (d.normal.getComponent(k) !== 0) continue;
+          const u = new THREE.Vector3();
+          u.setComponent(k, 1);
+          const s = toScreen(d.point.clone().add(u)).sub(start);
+          const len = s.length();
+          if (len < 1e-3) continue;
+          const dir = s.clone().divideScalar(len);
+          const dot = dir.dot(drag2);
+          if (!best || Math.abs(dot) > Math.abs(best.dot)) best = { u, dot, dir, len };
+        }
+        if (!best) return;
+        // Sliding along +u on a face with outward normal n turns about a = n x u.
+        const a = d.normal.clone().cross(best.u);
+        const axis = (Math.abs(a.x) > 0.5 ? 0 : Math.abs(a.y) > 0.5 ? 1 : 2) as Axis;
+        const axisSign = Math.sign(a.getComponent(axis));
+        const piece = puzzle.pieces[d.index];
+        const layer = piece.pos[axis] as Layer;
+        d.twist = {
+          axis,
+          layer,
+          axisSign,
+          screenDir: best.dir,
+          pxPerUnit: best.len,
+          angle: 0,
+          members: puzzle.layerPieces(axis, layer).map((p) => p.id),
+        };
+        busy.current = true;
+        animating.current = true;
+        touch(true);
+        setHovered(d.index, 'tap');
+      }
+      const t = d.twist;
+      const along = dx * t.screenDir.x + dy * t.screenDir.y;
+      // Arc length over the face radius (~1.5 units) gives the angle.
+      t.angle = t.axisSign * (along / t.pxPerUnit / 1.45);
+      setLayerAngle(t.members, t.axis, t.angle);
+    };
+
+    const onUp = (e: PointerEvent) => {
+      const d = drag.current;
+      if (!d || d.pointerId !== e.pointerId) return;
+      drag.current = null;
+      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+      el.style.cursor = '';
+      if (d.kind !== 'piece') return;
+      if (!d.twist) {
+        // A tap selects the piece (touch has no hover); tapping the same spot again looks deeper.
+        const dp = deeper.current;
+        const stack = pickAll(e.clientX, e.clientY);
+        if (stack.length && dp.stack[0] === stack[0] && Math.hypot(e.clientX - dp.x, e.clientY - dp.y) < 24 && hovered.current !== null) {
+          dp.depth = (dp.depth + 1) % stack.length;
+        } else Object.assign(dp, { x: e.clientX, y: e.clientY, stack, depth: 0 });
+        dp.stack = stack;
+        setHovered(stack.length ? stack[dp.depth] : d.index, 'tap');
+        return;
+      }
+      const t = d.twist;
+      const quarters = Math.max(-2, Math.min(2, Math.round(t.angle / QUARTER)));
+      const tween = { a: t.angle };
+      gsap.to(tween, {
+        a: quarters * QUARTER,
+        duration: 0.22 + 0.06 * Math.abs(quarters * QUARTER - t.angle),
+        ease: 'power2.out',
+        onUpdate: () => setLayerAngle(t.members, t.axis, tween.a),
+        onComplete: () => {
+          if (quarters !== 0) {
+            commit({ axis: t.axis, layer: t.layer, dir: (quarters > 0 ? 1 : -1) as Dir }, Math.abs(quarters));
+          } else applyAll();
+          busy.current = false;
+          animating.current = false;
+          runQueue();
+        },
+      });
+    };
+
+    const onLeave = (e: PointerEvent) => {
+      // Touch pointers "leave" on lift; keep the tapped piece selected.
+      if (e.pointerType === 'mouse' && !drag.current) {
+        cancelAnimationFrame(hoverRaf.current);
+        if (deeper.current.timer) clearTimeout(deeper.current.timer);
+        deeper.current.stack = [];
+        setHovered(null, 'hover');
+      }
+    };
+
+    el.addEventListener('pointerdown', onDown);
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onUp);
+    el.addEventListener('pointerleave', onLeave);
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointercancel', onUp);
+      el.removeEventListener('pointerleave', onLeave);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      cancelAnimationFrame(hoverRaf.current);
+      if (dpState.timer) clearTimeout(dpState.timer);
+    };
+  }, [gl, pick, pickAll, toScreen, touch, placeCamera, invalidate, setHovered, setLayerAngle, puzzle, commit, applyAll, runQueue]);
+
+  /* ---- context loss */
+  useEffect(() => {
+    const el = gl.domElement;
+    const lost = (e: Event) => {
+      e.preventDefault();
+      onFallback('context-lost');
+    };
+    el.addEventListener('webglcontextlost', lost);
+    return () => el.removeEventListener('webglcontextlost', lost);
+  }, [gl, onFallback]);
+
+  /* ---- frame timing (fallback when the device cannot keep ~30 fps) */
+  const mountedAt = useRef(performance.now());
+  const frameTimes = useRef<number[]>([]);
+  const lastFrameAt = useRef(0);
+  const fellBack = useRef(false);
+  const floatTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (floatTimer.current) clearTimeout(floatTimer.current);
+    },
+    []
+  );
+
+  /* ---- render loop: shared transmission buffer, then the main pass */
+  useFrame((state, delta) => {
+    const now = performance.now();
+    const sinceMount = now - mountedAt.current;
+    const idleFor = now - lastInteraction.current;
+    const root = rootRef.current;
+    if (!root) return;
+
+    // Frame timing during the first seconds, while rendering continuously.
+    if (lastFrameAt.current && sinceMount > 1200 && sinceMount < 4800) frameTimes.current.push(now - lastFrameAt.current);
+    lastFrameAt.current = now;
+    if (!fellBack.current && sinceMount >= 4800 && frameTimes.current.length > 0) {
+      fellBack.current = true;
+      const sorted = [...frameTimes.current].sort((a, b) => a - b);
+      const median = sorted[Math.floor(sorted.length / 2)];
+      (window as unknown as { __cubeFrameMs?: number[] }).__cubeFrameMs = frameTimes.current;
+      console.info(`[skills-cube] median frame ${median.toFixed(1)} ms over ${sorted.length} frames`);
+      if (allowFallback && median > 33) onFallback('slow');
+    }
+
+    // Idle float.
+    const floating = idleFor > IDLE_FLOAT_MS;
+    const t = state.clock.elapsedTime;
+    const targetY = floating ? Math.sin(t * 0.7) * 0.06 : 0;
+    const targetRot = floating ? Math.sin(t * 0.23) * 0.06 : 0;
+    root.position.y += (targetY - root.position.y) * Math.min(1, delta * 3);
+    root.rotation.y += (targetRot - root.rotation.y) * Math.min(1, delta * 3);
+    const settling = Math.abs(root.position.y - targetY) > 1e-4 || Math.abs(root.rotation.y - targetRot) > 1e-4;
+
+    // Occasional slow auto-turns, undone over time so the cube stays near sorted.
+    if (
+      idleFor > IDLE_AUTOTURN_MS &&
+      !busy.current &&
+      !drag.current &&
+      queue.current.length === 0 &&
+      now - lastAuto.current > AUTOTURN_EVERY_MS
+    ) {
+      lastAuto.current = now;
+      let move: Move;
+      if (autoStack.current.length >= 2 || (autoStack.current.length > 0 && Math.random() < 0.5)) {
+        const last = autoStack.current.pop()!;
+        move = { ...last, dir: (last.dir === 1 ? -1 : 1) as Dir };
+      } else {
+        move = CubePuzzle.randomMoves(1, Math.random, autoStack.current[autoStack.current.length - 1])[0];
+        autoStack.current.push(move);
+      }
+      queue.current.push({ move, duration: 1.4, ease: 'power2.inOut' });
+      runQueue();
+    }
+
+    // Hover emphasis eases towards its target.
+    let easing = false;
+    for (let i = 0; i < 27; i++) {
+      const target = hovered.current === null ? 0 : hovered.current === i ? 1 : -1;
+      const cur = emphasis.current[i];
+      const next = cur + (target - cur) * Math.min(1, delta * 10);
+      emphasis.current[i] = Math.abs(next - target) < 0.002 ? target : next;
+      if (emphasis.current[i] !== target) easing = true;
+      const e = emphasis.current[i];
+      const mat = matRefs.current[i];
+      const group = Math.floor(i / 9);
+      pieceRefs.current[i]?.scale.setScalar(1 + Math.max(0, e) * 0.04);
+      if (mat) {
+        const k = e >= 0 ? 1 + e * 0.14 : 1 + e * 0.14;
+        mat.color.copy(baseColors[group]).multiplyScalar(k);
+        mat.envMapIntensity = e >= 0 ? 1 + e * 1.2 : 1 + e * 0.35;
+      }
+      const txt = textRefs.current[i];
+      if (txt) txt.fillOpacity = e >= 0 ? 0.92 : 0.92 + e * 0.5;
+    }
+
+    // Shared buffer: glass swapped for cheap proxies, page colour behind.
+    const { gl: renderer, scene, camera: cam } = state;
+    const meshes = meshRefs.current;
+    const texts = textRefs.current as unknown as (THREE.Object3D | null)[];
+    for (let i = 0; i < 27; i++) {
+      const m = meshes[i];
+      if (m) m.material = proxyMats[Math.floor(i / 9)];
+      // Labels sit on the glass surface and are drawn directly; only the centre one,
+      // buried inside, is seen through the glass. This avoids ghost copies under labels.
+      const tx = texts[i];
+      if (tx && i !== CENTRE) tx.visible = false;
+    }
+    const oldBg = scene.background;
+    scene.background = gridTex;
+    renderer.setRenderTarget(fbo);
+    renderer.clear();
+    renderer.render(scene, cam);
+    renderer.setRenderTarget(null);
+    scene.background = oldBg;
+    for (let i = 0; i < 27; i++) {
+      const m = meshes[i];
+      const mat = matRefs.current[i];
+      if (m && mat) m.material = mat;
+      const tx = texts[i];
+      if (tx) tx.visible = true;
+    }
+    renderer.render(scene, cam);
+
+    // Keep frames coming only while something moves.
+    if (!active) return;
+    const warmup = sinceMount < 5000;
+    if (warmup || animating.current || drag.current || easing || settling) {
+      invalidate();
+    } else if (floating) {
+      // The float is slow; 30 fps is plenty.
+      if (floatTimer.current) clearTimeout(floatTimer.current);
+      floatTimer.current = setTimeout(() => invalidate(), 33);
+    } else if (idleFor <= IDLE_FLOAT_MS) {
+      if (floatTimer.current) clearTimeout(floatTimer.current);
+      floatTimer.current = setTimeout(() => invalidate(), IDLE_FLOAT_MS - idleFor + 20);
+    }
+  }, 1);
+
+  // Kick the loop when becoming active again.
+  useEffect(() => {
+    if (active) invalidate();
+  }, [active, invalidate]);
+
+  return (
+    <>
+      <Environment resolution={256} frames={1}>
+        <color attach="background" args={['#8d939b']} />
+        {/* Broad softboxes */}
+        <Lightformer form="rect" intensity={2.2} color="#ffffff" position={[0, 6, 2]} rotation-x={Math.PI / 2} scale={[10, 6, 1]} />
+        <Lightformer form="rect" intensity={1.4} color="#f4f1ea" position={[-6, 1.5, 2]} rotation-y={Math.PI / 2} scale={[6, 5, 1]} />
+        <Lightformer form="rect" intensity={1.1} color="#eef2f7" position={[6, 1, -2]} rotation-y={-Math.PI / 2} scale={[6, 5, 1]} />
+        {/* Narrow bright strip */}
+        <Lightformer form="rect" intensity={6} color="#ffffff" position={[2.5, 2, 6]} scale={[0.35, 9, 1]} />
+        {/* Darker floor so lower edges keep contrast on a light page */}
+        <Lightformer form="rect" intensity={1} color="#3a3f46" position={[0, -6, 0]} rotation-x={-Math.PI / 2} scale={[20, 20, 1]} />
+      </Environment>
+
+      <group ref={rootRef}>
+        {skills.map((s) => {
+          const label = labelPlacement(s.index);
+          const group = s.groupIndex;
+          return (
+            <group key={s.index} ref={(g) => void (pieceRefs.current[s.index] = g)}>
+              <mesh
+                ref={(m) => {
+                  meshRefs.current[s.index] = m;
+                  if (m) m.userData.index = s.index;
+                }}
+                geometry={geometry}>
+                <MeshTransmissionMaterial
+                  ref={(m) => void (matRefs.current[s.index] = m as unknown as THREE.MeshPhysicalMaterial | null)}
+                  buffer={fbo.texture}
+                  resolution={1}
+                  backsideResolution={1}
+                  samples={quality.samples}
+                  thickness={0.42}
+                  roughness={0}
+                  ior={1.5}
+                  chromaticAberration={0.035}
+                  anisotropicBlur={0.02}
+                  distortion={0}
+                  clearcoat={0.6}
+                  clearcoatRoughness={0.04}
+                  color={baseColors[group]}
+                  attenuationColor={attenuationColors[group]}
+                  attenuationDistance={2.2}
+                />
+              </mesh>
+              <Text
+                ref={(t: { fillOpacity: number } | null) => void (textRefs.current[s.index] = t)}
+                font={FONT}
+                position={label.position}
+                rotation={label.rotation}
+                fontSize={coarse ? 0.112 : 0.105}
+                maxWidth={0.78}
+                lineHeight={1.1}
+                textAlign="center"
+                anchorX="center"
+                anchorY="middle"
+                color="#111111"
+                fillOpacity={0.92}
+                onSync={() => invalidate()}>
+                {s.name}
+              </Text>
+            </group>
+          );
+        })}
+      </group>
+
+      {/* Soft tinted light pools: fake caustics cast by the tinted glass */}
+      {poolTexture && (
+        <group position={[0, FLOOR_Y + 0.002, 0]} rotation-x={-Math.PI / 2}>
+          <mesh position={[1.25, -0.9, 0]} scale={[3.6, 2.3, 1]}>
+            <planeGeometry />
+            <meshBasicMaterial map={poolTexture} color={GROUP_TINTS[1]} transparent opacity={0.16} depthWrite={false} toneMapped={false} />
+          </mesh>
+          <mesh position={[-1.1, 0.7, 0]} scale={[3.2, 2.1, 1]}>
+            <planeGeometry />
+            <meshBasicMaterial map={poolTexture} color={GROUP_TINTS[2]} transparent opacity={0.14} depthWrite={false} toneMapped={false} />
+          </mesh>
+        </group>
+      )}
+      <ContactShadows
+        position={[0, FLOOR_Y, 0]}
+        scale={9}
+        resolution={coarse ? 256 : 512}
+        blur={2.6}
+        far={3.4}
+        opacity={0.32}
+        color="#1f2933"
+      />
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ canvas wrapper */
+
+export type SkillsCubeProps = {
+  skills: CubeSkill[];
+  controllerRef: RefObject<CubeController | null>;
+  onFocus: (index: number | null, source: 'hover' | 'tap') => void;
+  onFallback: (reason: FallbackReason) => void;
+  onHistory: (moves: number) => void;
+  allowFallback: boolean;
+};
+
+export default function SkillsCube({ skills, controllerRef, onFocus, onFallback, onHistory, allowFallback }: SkillsCubeProps) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [coarse] = useState(() => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches);
+  const maxDpr = coarse ? 1.25 : 1.5;
+  const [dpr, setDpr] = useState(maxDpr);
+  const [quality, setQuality] = useState<Quality>(coarse ? QUALITY_LOW : QUALITY_HIGH);
+  const [inView, setInView] = useState(true);
+  const [tabVisible, setTabVisible] = useState(true);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { rootMargin: '80px' });
+    io.observe(el);
+    const vis = () => setTabVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', vis);
+    return () => {
+      io.disconnect();
+      document.removeEventListener('visibilitychange', vis);
+    };
+  }, []);
+
+  const active = inView && tabVisible;
+
+  // Keyboard moves need the controller too; they arrive through `controllerRef`.
+  useEffect(() => {
+    const el = wrapRef.current?.parentElement;
+    if (!el) return;
+    const onKey = (e: KeyboardEvent) => {
+      const m = KEY_MOVES[e.key.toLowerCase()];
+      if (!m || e.metaKey || e.ctrlKey || e.altKey) return;
+      e.preventDefault();
+      controllerRef.current?.move(e.shiftKey ? { ...m, dir: (m.dir === 1 ? -1 : 1) as Dir } : m);
+    };
+    el.addEventListener('keydown', onKey);
+    return () => el.removeEventListener('keydown', onKey);
+  }, [controllerRef]);
+
+  return (
+    <div ref={wrapRef} className="absolute inset-0">
+      <Canvas
+        frameloop={active ? 'demand' : 'never'}
+        dpr={[1, dpr]}
+        gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }}
+        camera={{ fov: 30, near: 0.1, far: 60, position: [6, 4, 8] }}
+        style={{ touchAction: 'pan-y pinch-zoom' }}
+        aria-hidden="true">
+        <PerformanceMonitor
+          onDecline={() => {
+            setDpr(1);
+            setQuality(QUALITY_LOW);
+          }}>
+          <Scene
+            skills={skills}
+            quality={quality}
+            active={active}
+            allowFallback={allowFallback}
+            coarse={coarse}
+            controllerRef={controllerRef}
+            onFocus={onFocus}
+            onFallback={onFallback}
+            onHistory={onHistory}
+          />
+        </PerformanceMonitor>
+      </Canvas>
+    </div>
+  );
+}

@@ -4,12 +4,10 @@ import Link from 'next/link';
 import TextMorphAnimation from '@/components/TextMorphAnimation';
 import { useState, useRef } from 'react';
 import { motion, useInView } from 'framer-motion';
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { TechBadge } from '@/components/ui/tech-badge';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import { ArrowUpRight } from 'lucide-react';
-import { skillGroups } from '@/data/skills';
+import { SkillsSection } from '@/components/skills/SkillsSection';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faLock } from '@fortawesome/free-solid-svg-icons';
 import { AnimatedBorder } from '@/components/ui/AnimatedBorder';
@@ -283,20 +281,7 @@ export default function Home() {
               </div>
             </div>
           </div>
-          {skillGroups.map((group, i) => (
-            <Card key={group.id} className={`py-6 px-4 md:px-8 ${i === 0 ? 'mt-32 ' : ''}mb-12 md:col-span-2`}>
-              <CardHeader>
-                <CardTitle className="text-ink text-2xl font-bold tracking-tight">{group.title}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-5 mt-4">
-                  {group.skills.map((skill) => (
-                    <TechBadge key={skill.id} icon={skill.icon} name={skill.name} description={skill.description} />
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+          <SkillsSection />
         </div>
       </section>
 
