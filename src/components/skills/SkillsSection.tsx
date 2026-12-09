@@ -81,7 +81,7 @@ export function SkillsSection() {
 
   if (mode === 'cards') {
     return (
-      <div className="mt-32">
+      <div className="my-32">
         <SkillCards />
       </div>
     );
@@ -89,14 +89,14 @@ export function SkillsSection() {
 
   const focused = focus === null ? null : skills[focus];
 
-  return (
-    <div className="mt-32 mb-12">
-      <div className="flex items-baseline justify-between gap-4 border-b border-rule pb-3">
-        <h3 className="text-ink text-2xl font-bold tracking-tight">Skills</h3>
-        <p className={cn(label, 'text-muted')}>{moves === 0 ? '27 pieces, sorted' : `${moves} ${moves === 1 ? 'move' : 'moves'} from sorted`}</p>
-      </div>
+  const hint = coarse
+    ? 'Drag a piece to turn its row. Tap to read it, tap again to look inside.'
+    : 'Drag a piece to turn its row, drag around it to look. Hover to read, hold still to look inside.';
 
+  return (
+    <div className="my-40 md:my-56">
       {/* Accessible text for the canvas */}
+      <h3 className="sr-only">Skills</h3>
       <ul className="sr-only">
         {skillGroups.map((g) => (
           <li key={g.id}>
@@ -112,70 +112,52 @@ export function SkillsSection() {
         ))}
       </ul>
 
-      <div className="mt-6 grid gap-6 md:grid-cols-[minmax(0,1fr)_240px] md:items-stretch">
-        <div
-          ref={stageRef}
-          tabIndex={0}
-          role="application"
-          aria-label="Skills cube. Keys R, L, U, D, F, B, M, E and S turn a layer; hold Shift to reverse."
-          className="relative h-[380px] sm:h-[440px] md:h-[500px]">
-          {mode === 'cube' && (
-            <SkillsCube
-              skills={skills}
-              controllerRef={controllerRef}
-              onFocus={onFocus}
-              onFallback={onFallback}
-              onHistory={onHistory}
-              allowFallback={allowFallback}
-            />
-          )}
-        </div>
-
-        <aside className="flex flex-col border-t border-rule pt-4 md:border-t-0 md:border-l md:pt-1 md:pl-6" aria-live="polite">
-          {focused ? (
-            <div>
-              <p className={cn(label, 'flex items-center gap-2 text-muted')}>
-                <span className="inline-block h-2 w-2" style={{ backgroundColor: GROUP_TINTS[focused.groupIndex] }} />
-                {focused.groupTitle}
-              </p>
-              <p className="mt-3 text-xl font-semibold tracking-tight text-ink">{focused.name}</p>
-              <p className="mt-1 text-sm text-muted">{focused.description}</p>
-              <p className={cn(label, 'mt-5 text-accent')}>Used in</p>
-              {focused.projects.length ? (
-                <ul className="mt-2 space-y-1 text-sm text-ink">
-                  {focused.projects.map((p) => (
-                    <li key={p}>{p}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="mt-2 text-sm text-muted">Robotics coursework and personal builds</p>
-              )}
-            </div>
-          ) : (
-            <div>
-              <p className={cn(label, 'text-accent')}>Three layers</p>
-              <ul className="mt-3 space-y-2">
-                {skillGroups.map((g, gi) => (
-                  <li key={g.id} className="flex items-center gap-2 text-sm text-ink">
-                    <span className="inline-block h-2 w-2 shrink-0" style={{ backgroundColor: GROUP_TINTS[gi] }} />
-                    <span>{g.title}</span>
-                    <span className={cn(label, 'ml-auto text-muted')}>{['Front', 'Middle', 'Back'][gi]}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-5 text-sm text-muted">
-                {coarse
-                  ? 'Drag a piece to turn its row. Tap a piece to read it; tap again to look through to the one behind.'
-                  : 'Drag a piece to turn its row, drag the background to look around. Hover a piece to read it; hold still to look through to the one behind.'}
-              </p>
-            </div>
-          )}
-          {!coarse && <p className={cn(label, 'mt-auto pt-6 text-muted')}>Keys: R L U D F B M E S, Shift reverses</p>}
-        </aside>
+      <div
+        ref={stageRef}
+        tabIndex={0}
+        role="application"
+        aria-label="Skills cube. Keys R, L, U, D, F, B, M, E and S turn a layer; hold Shift to reverse."
+        className="relative h-[460px] sm:h-[540px] md:h-[620px]">
+        {mode === 'cube' && (
+          <SkillsCube
+            skills={skills}
+            controllerRef={controllerRef}
+            onFocus={onFocus}
+            onFallback={onFallback}
+            onHistory={onHistory}
+            allowFallback={allowFallback}
+          />
+        )}
       </div>
 
-      <div className="mt-6 flex flex-wrap gap-3">
-        <button type="button" className={buttonVariants({ variant: 'primary', size: 'sm' })} onClick={() => controllerRef.current?.scramble()}>
+      {/* Caption under the floating cube */}
+      <div className="mx-auto mt-2 flex min-h-[132px] max-w-md flex-col items-center text-center" aria-live="polite">
+        {focused ? (
+          <>
+            <p className={cn(label, 'flex items-center gap-2 text-muted')}>
+              <span className="inline-block h-2 w-2" style={{ backgroundColor: GROUP_TINTS[focused.groupIndex] }} />
+              {focused.groupTitle}
+            </p>
+            <p className="mt-2 text-xl font-semibold tracking-tight text-ink">{focused.name}</p>
+            <p className="mt-1 text-sm text-muted">{focused.description}</p>
+            <p className="mt-3 text-sm text-ink">
+              <span className={cn(label, 'mr-2 text-accent')}>Used in</span>
+              {focused.projects.length ? focused.projects.join(', ') : 'Robotics coursework and personal builds'}
+            </p>
+          </>
+        ) : (
+          <>
+            <p className={cn(label, 'text-accent')}>Skills</p>
+            <p className="mt-2 text-sm text-muted">{hint}</p>
+            <p className={cn(label, 'mt-3 text-muted')}>
+              {moves === 0 ? '27 pieces, sorted' : `${moves} ${moves === 1 ? 'move' : 'moves'} from sorted`}
+            </p>
+          </>
+        )}
+      </div>
+
+      <div className="mt-4 flex flex-wrap justify-center gap-3">
+        <button type="button" className={buttonVariants({ variant: 'outline', size: 'sm' })} onClick={() => controllerRef.current?.scramble()}>
           Scramble
         </button>
         <button type="button" className={buttonVariants({ variant: 'outline', size: 'sm' })} onClick={() => controllerRef.current?.sort()}>

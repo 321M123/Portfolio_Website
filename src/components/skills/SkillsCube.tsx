@@ -202,7 +202,7 @@ function Scene({ skills, quality, active, allowFallback, coarse, controllerRef, 
   const view = useRef({ ...VIEW });
   const placeCamera = useCallback(() => {
     const aspect = size.width / Math.max(1, size.height);
-    const dist = 10.4 / Math.min(1, Math.pow(aspect, 0.85));
+    const dist = 12.2 / Math.min(1, Math.pow(aspect, 0.85));
     const { azimuth, elevation } = view.current;
     camera.position.set(
       dist * Math.cos(elevation) * Math.sin(azimuth),
@@ -664,9 +664,9 @@ function Scene({ skills, quality, active, allowFallback, coarse, controllerRef, 
     if (!root) return;
 
     // Frame timing during the first seconds, while rendering continuously.
-    if (lastFrameAt.current && sinceMount > 1200 && sinceMount < 4800) frameTimes.current.push(now - lastFrameAt.current);
+    if (lastFrameAt.current && sinceMount > 2000 && sinceMount < 5500) frameTimes.current.push(now - lastFrameAt.current);
     lastFrameAt.current = now;
-    if (!fellBack.current && sinceMount >= 4800 && frameTimes.current.length > 0) {
+    if (!fellBack.current && sinceMount >= 5500 && frameTimes.current.length > 0) {
       fellBack.current = true;
       const sorted = [...frameTimes.current].sort((a, b) => a - b);
       const median = sorted[Math.floor(sorted.length / 2)];
@@ -756,7 +756,7 @@ function Scene({ skills, quality, active, allowFallback, coarse, controllerRef, 
 
     // Keep frames coming only while something moves.
     if (!active) return;
-    const warmup = sinceMount < 5000;
+    const warmup = sinceMount < 5700;
     if (warmup || animating.current || drag.current || easing || settling) {
       invalidate();
     } else if (floating) {

@@ -313,27 +313,27 @@ export default function Home() {
                             <Image
                               src={project.images[0]}
                               alt={`${project.title} - Image 1`}
-                              layout="fill"
-                              objectFit="cover"
-                              className="w-full h-full"
+                              fill
+                              sizes="160px"
+                              className="object-cover"
                             />
                           </div>
                           <div className="w-1/2 h-full relative">
                             <Image
                               src={project.images[1]}
                               alt={`${project.title} - Image 2`}
-                              layout="fill"
-                              objectFit="cover"
-                              className="w-full h-full"
+                              fill
+                              sizes="160px"
+                              className="object-cover"
                             />
                           </div>
                           <div className="w-1/2 h-full relative">
                             <Image
                               src={project.images[2]}
                               alt={`${project.title} - Image 3`}
-                              layout="fill"
-                              objectFit="cover"
-                              className="w-full h-full"
+                              fill
+                              sizes="160px"
+                              className="object-cover"
                             />
                           </div>
                         </div>
@@ -342,9 +342,9 @@ export default function Home() {
                           <Image
                             src={project.image}
                             alt={project.title}
-                            layout="fill"
-                            objectFit="cover"
-                            className="w-full h-full"
+                            fill
+                            sizes="(max-width: 640px) 100vw, 320px"
+                            className="object-cover"
                           />
                         </div>
                       ) : (
