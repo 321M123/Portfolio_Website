@@ -40,6 +40,18 @@ export default function Home() {
 
   const projects = [
     {
+      id: 11,
+      title: 'Filing Ingestion Pipeline',
+      description:
+        "Onesheet's data pipeline: filings and macro data from 40+ sources, read by Docling and Claude.",
+      tags: ['Python', 'Dagster', 'Docling', 'Bedrock', 'AWS'],
+      year: '2026',
+      image: '/ingestion.webp',
+      links: {
+        github: ['#'],
+      },
+    },
+    {
       id: 8,
       title: 'Studios Lumen',
       description:
@@ -79,6 +91,31 @@ export default function Home() {
       },
     },
     {
+      id: 6,
+      title: 'ShortMap - Route Optimization App',
+      description:
+        'iOS-based route optimization app that solves the traveling salesman problem for efficient navigation',
+      tags: ['Swift', 'iOS', 'Algorithms', 'APIs'],
+      year: '2025',
+      image: '/shortMap_1.png',
+      images: ['/shortMap_1.png', '/shortMap_2.png'],
+      links: {
+        github: ['#'],
+        appstore: 'https://apps.apple.com/ca/app/shortmap/id6747984266',
+      },
+    },
+    {
+      id: 1,
+      title: 'Productivity App for Developers',
+      description: 'Tailor made prompts for AI IDEs using a comprehensive onboarding process',
+      tags: ['TypeScript', 'Astro', 'AI', 'Authentication'],
+      year: '2025',
+      image: '/devibe.png',
+      links: {
+        github: ['#', '#'],
+      },
+    },
+    {
       id: 3,
       title: 'Voice and Chat App',
       description: 'Voice and chat app with random room matchmaking system (Omegle-like)',
@@ -110,31 +147,6 @@ export default function Home() {
       image: '/AI_SR.png',
       links: {
         github: ['https://github.com/321M123/AI_SR'],
-      },
-    },
-    {
-      id: 6,
-      title: 'ShortMap - Route Optimization App',
-      description:
-        'iOS-based route optimization app that solves the traveling salesman problem for efficient navigation',
-      tags: ['Swift', 'iOS', 'Algorithms', 'APIs'],
-      year: '2025',
-      image: '/shortMap_1.png',
-      images: ['/shortMap_1.png', '/shortMap_2.png'],
-      links: {
-        github: ['#'],
-        appstore: 'https://apps.apple.com/ca/app/shortmap/id6747984266',
-      },
-    },
-    {
-      id: 1,
-      title: 'Productivity App for Developers',
-      description: 'Tailor made prompts for AI IDEs using a comprehensive onboarding process',
-      tags: ['TypeScript', 'Astro', 'AI', 'Authentication'],
-      year: '2025',
-      image: '/devibe.png',
-      links: {
-        github: ['#', '#'],
       },
     },
   ];
