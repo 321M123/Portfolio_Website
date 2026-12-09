@@ -87,7 +87,7 @@ function SkillLabel({
         onBlur={onRelease}
         onClick={() => onTap(skill)}
         className={cn(
-          'group flex w-full items-center gap-2 py-1 text-left font-mono text-[10.5px] uppercase tracking-[0.08em] transition-colors md:text-[11px] md:tracking-[0.14em]',
+          'group flex w-full items-center gap-2 py-1 text-left font-mono leading-4 text-[10.5px] uppercase tracking-[0.08em] transition-colors md:text-[11px] md:tracking-[0.14em]',
           active ? 'text-ink' : 'text-muted hover:text-ink'
         )}>
         <span

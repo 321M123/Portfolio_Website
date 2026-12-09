@@ -1,7 +1,7 @@
 import { skillGroups, type Skill } from '@/data/skills';
 
-/** One tint per skill group (cycles if more groups are added). Matches --ink / --accent. */
-export const GROUP_TINTS = ['#111111', '#3A5A7A', '#6B7F94'];
+/** One tint per skill group (cycles if more groups are added): ink, accent slate blue, warm muted amber. */
+export const GROUP_TINTS = ['#111111', '#3A5A7A', '#9A6B2F'];
 
 export const tintFor = (groupIndex: number) => GROUP_TINTS[groupIndex % GROUP_TINTS.length];
 

@@ -107,7 +107,6 @@ function Fog({ word, count }: { word: FogWord; count: number }) {
     const fogCol = new Float32Array(count * 3);
     const order = new Uint32Array(count);
     const ink = GROUP_TINTS[0];
-    const accent = GROUP_TINTS[1];
     for (let i = 0; i < count; i++) {
       // Soft elliptical cloud, denser in the middle.
       const r = Math.pow(Math.random(), 0.75);
@@ -116,7 +115,7 @@ function Fog({ word, count }: { word: FogWord; count: number }) {
       homeU[2 * i + 1] = Math.sin(a) * r;
       delay[i] = Math.random() * STAGGER;
       phase[i] = Math.random() * Math.PI * 2;
-      const c = rgb(Math.random() < 0.5 ? ink : accent, 0.5 + Math.random() * 0.35);
+      const c = rgb(GROUP_TINTS[Math.floor(Math.random() * GROUP_TINTS.length)], 0.5 + Math.random() * 0.35);
       fogCol.set([c.r, c.g, c.b], i * 3);
       order[i] = i;
     }
