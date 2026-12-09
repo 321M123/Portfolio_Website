@@ -106,7 +106,7 @@ export default function SkillsSection() {
     const sans = cssVar('--font-inter') || 'ui-sans-serif, system-ui, sans-serif';
     const mono = cssVar('--font-jetbrains') || 'ui-monospace, monospace';
     const palette: GraphPalette = {
-      groups: [cssVar('--ink') || '#111111', cssVar('--accent') || '#3a5a7a'],
+      groups: [cssVar('--ink') || '#111111', cssVar('--accent') || '#3a5a7a', cssVar('--warm') || '#9a6a24'],
       project: cssVar('--muted') || '#6b7280',
       projectLabel: cssVar('--muted') || '#6b7280',
     };
@@ -142,7 +142,7 @@ export default function SkillsSection() {
 
   if (mode === 'cards') return <SkillCards />;
 
-  const tints = ['bg-ink', 'bg-accent'];
+  const tints = ['bg-ink', 'bg-accent', 'bg-warm'];
 
   return (
     <div className="mt-32 mb-12">
@@ -205,7 +205,7 @@ export default function SkillsSection() {
       </div>
 
       {/* Index of skills: accessible text, and a keyboard / pointer way to light up the graph */}
-      <div className="grid gap-4 border-t border-rule pt-4 sm:grid-cols-2">
+      <div className="grid gap-4 border-t border-rule pt-4 sm:grid-cols-2 lg:grid-cols-3">
         {skillGroups.map((g) => (
           <div key={g.id}>
             <h4 className="mb-2 font-mono text-[11px] uppercase tracking-[0.2em] text-accent">{g.title}</h4>

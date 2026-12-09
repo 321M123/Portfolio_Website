@@ -163,9 +163,9 @@ function Graph({ nodes, links, activeId, palette, fonts, onHover, onSelect }: Om
     const fg = fgRef.current;
     if (!fg) return;
     fg.d3Force('link')
-      ?.distance((l: GraphLink) => (l.hub ? 20 : 22))
-      .strength((l: GraphLink) => (l.hub ? 0.12 : 0.45));
-    fg.d3Force('charge')?.strength((n: GraphNode) => (n.kind === 'hub' ? -60 : -34));
+      ?.distance((l: GraphLink) => (l.hub ? 16 : 24))
+      .strength((l: GraphLink) => (l.hub ? 0.3 : 0.45));
+    fg.d3Force('charge')?.strength((n: GraphNode) => (n.kind === 'hub' ? -25 : -42));
 
     let simNodes: GraphNode[] = [];
     let t = 0;
@@ -182,6 +182,14 @@ function Graph({ nodes, links, activeId, palette, fonts, onHover, onSelect }: Om
       { initialize: (ns: GraphNode[]) => (simNodes = ns) }
     );
     fg.d3Force('breathe', breathe);
+    // The stage is wide, so gently flatten the cloud vertically to match it.
+    let flatNodes: GraphNode[] = [];
+    fg.d3Force(
+      'flatten',
+      Object.assign((alpha: number) => flatNodes.forEach((n) => (n.vy = (n.vy ?? 0) - (n.y ?? 0) * 0.06 * alpha)), {
+        initialize: (ns: GraphNode[]) => (flatNodes = ns),
+      })
+    );
     fg.d3ReheatSimulation();
   }, [graphData]);
 
@@ -239,7 +247,7 @@ function Graph({ nodes, links, activeId, palette, fonts, onHover, onSelect }: Om
           v = Math.max(v, Math.abs((n.y ?? 0) - o.center.y));
         });
         o.radiusH = h + 4;
-        o.radiusV = v + 6;
+        o.radiusV = v + 22; // two-line labels and the legend strip
       }
     }
     const cam = camera as THREE.PerspectiveCamera;

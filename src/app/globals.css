@@ -6,6 +6,7 @@
   --muted: #6b7280;
   --rule: #d8d8d8;
   --accent: #3a5a7a;
+  --warm: #9a6a24;
 }
 
 @theme inline {
@@ -14,6 +15,7 @@
   --color-muted: var(--muted);
   --color-rule: var(--rule);
   --color-accent: var(--accent);
+  --color-warm: var(--warm);
   --color-background: var(--field);
   --color-foreground: var(--ink);
   --color-card: var(--field);
