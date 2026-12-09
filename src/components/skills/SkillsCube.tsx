@@ -15,6 +15,7 @@ import { RoundedBoxGeometry } from 'three-stdlib';
 import gsap from 'gsap';
 import { CubePuzzle, KEY_MOVES, type Axis, type Dir, type Layer, type Move, type PieceState } from '@/lib/cubePuzzle';
 import { decalCanvas } from './cubeDecals';
+import { lookFromUrl } from './cubeLooks';
 import { POOL_COLORS, type CubeController, type CubeSkill, type FallbackReason } from './cubeTypes';
 
 /* ------------------------------------------------------------------ constants */
@@ -163,13 +164,15 @@ function Scene({
   const matRefs = useRef<(THREE.MeshPhysicalMaterial | null)[]>([]);
   const decalRefs = useRef<(THREE.Group | null)[]>([]);
 
-  const geometry = useMemo(() => new RoundedBoxGeometry(PIECE, PIECE, PIECE, 4, 0.11), []);
+  const geometry = useMemo(() => new RoundedBoxGeometry(PIECE, PIECE, PIECE, 4, lookFromUrl().radius), []);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   // Cheap stand-ins used while rendering the shared transmission buffer: neighbouring
   // glass (and the centre piece) shows up refracted as faint tinted volumes.
-  // Each piece is tinted in its logo's brand colour.
+  // Each piece is tinted in its logo's brand colour (how strongly depends on the look).
+  const look = useMemo(lookFromUrl, []);
   const white = useMemo(() => new THREE.Color('#ffffff'), []);
+  const mixTarget = useMemo(() => new THREE.Color(look.glass.mixTarget), [look]);
   const proxyMats = useMemo(
     () =>
       skills.map(
@@ -179,13 +182,16 @@ function Scene({
             roughness: 0.15,
             metalness: 0,
             transparent: true,
-            opacity: 0.45,
+            opacity: look.proxyOpacity,
             depthWrite: false,
           })
       ),
-    [skills, white]
+    [skills, white, look]
   );
-  const baseColors = useMemo(() => skills.map((sk) => new THREE.Color(sk.color).lerp(white, 0.42)), [skills, white]);
+  const baseColors = useMemo(
+    () => skills.map((sk) => new THREE.Color(sk.color).lerp(mixTarget, look.glass.mix)),
+    [skills, mixTarget, look]
+  );
   const attenuationColors = useMemo(() => skills.map((sk) => new THREE.Color(sk.color)), [skills]);
 
   /* ---- face decals: logo + name, one texture per skill on all six faces */
@@ -208,7 +214,7 @@ function Scene({
     const textures: THREE.Texture[] = [];
     const aniso = Math.min(8, gl.capabilities.getMaxAnisotropy());
     skills.forEach((sk, i) => {
-      decalCanvas(sk)
+      decalCanvas(sk, look)
         .then((canvas) => {
           if (!alive) return;
           const tex = new THREE.CanvasTexture(canvas);
@@ -226,7 +232,7 @@ function Scene({
       alive = false;
       textures.forEach((t) => t.dispose());
     };
-  }, [skills, decalMats, gl, invalidate]);
+  }, [skills, decalMats, gl, invalidate, look]);
   useEffect(
     () => () => {
       planeGeo.dispose();
@@ -902,7 +908,8 @@ function Scene({
       if (mat) {
         const k = e >= 0 ? 1 + e * 0.14 : 1 + e * 0.14;
         mat.color.copy(baseColors[i]).multiplyScalar(k);
-        mat.envMapIntensity = e >= 0 ? 1 + e * 1.2 : 1 + e * 0.35;
+        const env = look.glass.envMapIntensity;
+        mat.envMapIntensity = e >= 0 ? env * (1 + e * 1.2) : env * (1 + e * 0.35);
       }
       const dm = decalMats[i];
       if (dm.map) dm.opacity = e >= 0 ? 1 : 1 + e * 0.45;
@@ -991,18 +998,18 @@ function Scene({
                   resolution={1}
                   backsideResolution={1}
                   samples={quality.samples}
-                  thickness={0.42}
-                  roughness={0.08}
-                  transmission={0.78}
+                  thickness={look.glass.thickness}
+                  roughness={look.glass.roughness}
+                  transmission={look.glass.transmission}
                   ior={1.5}
-                  chromaticAberration={0.035}
-                  anisotropicBlur={0.02}
+                  chromaticAberration={look.glass.chromaticAberration}
+                  anisotropicBlur={look.glass.anisotropicBlur}
                   distortion={0}
-                  clearcoat={0.6}
+                  clearcoat={look.glass.clearcoat}
                   clearcoatRoughness={0.04}
                   color={baseColors[s.index]}
                   attenuationColor={attenuationColors[s.index]}
-                  attenuationDistance={1.25}
+                  attenuationDistance={look.glass.attenuationDistance}
                 />
               </mesh>
               <group ref={(g) => void (decalRefs.current[s.index] = g)}>
