@@ -6,6 +6,7 @@ import { skillGroups } from '@/data/skills';
 import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { SkillCards } from './SkillCards';
+import { decalCanvas } from './cubeDecals';
 import { type CubeController, type CubeSkill, type FallbackReason } from './cubeTypes';
 
 const SkillsCube = dynamic(() => import('./SkillsCube'), { ssr: false });
@@ -53,7 +54,9 @@ export function SkillsSection() {
   const stageRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<CubeController | null>(null);
 
-  // Decide between cube and cards, and mount the cube only once the section is near the viewport.
+  // Decide between cube and cards. The cube mounts right after the page loads (not when the
+  // section scrolls into view) so its shaders, environment and logo textures are ready by the
+  // time a visitor gets there; it renders its warm-up frames off-screen, then pauses.
   useEffect(() => {
     const force = new URLSearchParams(window.location.search).get('cube') === 'force';
     setAllowFallback(!force);
@@ -63,20 +66,21 @@ export function SkillsSection() {
       setMode('cards');
       return;
     }
-    const el = stageRef.current;
-    if (!el) return;
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setMode('cube');
-          io.disconnect();
-        }
-      },
-      { rootMargin: '300px 0px' }
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
+    let cancelled = false;
+    const start = () => {
+      if (cancelled) return;
+      skills.forEach((s) => void decalCanvas(s).catch(() => {})); // draw logo decals now
+      setMode('cube');
+    };
+    const hasIdle = 'requestIdleCallback' in window;
+    // Let the hero paint first, then start within a second at most.
+    const id = hasIdle ? window.requestIdleCallback(start, { timeout: 1000 }) : window.setTimeout(start, 300);
+    return () => {
+      cancelled = true;
+      if (hasIdle) window.cancelIdleCallback(id);
+      else clearTimeout(id);
+    };
+  }, [skills]);
 
   const onFocus = useCallback((index: number | null) => setFocus(index), []);
   const onFallback = useCallback((reason: FallbackReason) => {
@@ -95,14 +99,11 @@ export function SkillsSection() {
 
   const focused = focus === null ? null : skills[focus];
 
-  const hint = coarse
-    ? 'Drag a piece to turn its row. Tap to read it, tap again to look inside.'
-    : 'Drag a piece to turn its row, drag around it to look. Hover to read, hold still to look inside.';
 
   return (
     <div className="my-40 md:my-56">
       {/* Accessible text for the canvas */}
-      <h3 className="sr-only">Skills</h3>
+      <h2 className="text-center text-3xl font-bold tracking-tight text-ink md:text-4xl">Skills</h2>
       <ul className="sr-only">
         {skillGroups.map((g) => (
           <li key={g.id}>
@@ -128,7 +129,7 @@ export function SkillsSection() {
         onFocus={(e) => setKeysActive(e.currentTarget.matches(':focus-visible'))}
         onKeyDown={() => setKeysActive(true)}
         onBlur={() => setKeysActive(false)}
-        className="relative h-[460px] sm:h-[540px] md:h-[620px]">
+        className="relative -mt-6 h-[470px] sm:-mt-10 sm:h-[648px] md:-mt-16 md:h-[744px]">
         {mode === 'cube' && (
           <SkillsCube
             skills={skills}
@@ -158,9 +159,7 @@ export function SkillsSection() {
           </>
         ) : (
           <>
-            <p className={cn(label, 'text-accent')}>Skills</p>
-            <p className="mt-2 text-sm text-muted">{hint}</p>
-            <p className={cn(label, 'mt-3 text-muted')}>
+            <p className={cn(label, 'mt-6 text-muted')}>
               {moves === 0 ? '27 pieces, sorted' : `${moves} ${moves === 1 ? 'move' : 'moves'} from sorted`}
             </p>
           </>

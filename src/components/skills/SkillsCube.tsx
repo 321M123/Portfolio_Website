@@ -115,6 +115,7 @@ type SceneProps = {
   onContextRestored: () => void;
   onHistory: (moves: number, solved: boolean) => void;
   puzzle: CubePuzzle;
+  onWarm: () => void;
 };
 
 type DragState =
@@ -152,6 +153,7 @@ function Scene({
   onContextRestored,
   onHistory,
   puzzle,
+  onWarm,
 }: SceneProps) {
   const { gl, camera, size, invalidate, viewport } = useThree();
 
@@ -177,7 +179,7 @@ function Scene({
             roughness: 0.15,
             metalness: 0,
             transparent: true,
-            opacity: 0.32,
+            opacity: 0.45,
             depthWrite: false,
           })
       ),
@@ -264,7 +266,10 @@ function Scene({
   const view = useRef({ ...VIEW });
   const placeCamera = useCallback(() => {
     const aspect = size.width / Math.max(1, size.height);
-    const dist = 12.2 / Math.min(1, Math.pow(aspect, 0.85));
+    // Desktop gets its extra size from the taller stage; portrait screens (where width sets
+    // the cube's size) move the camera closer instead.
+    const base = 12.2 - 2.05 * THREE.MathUtils.clamp((1.1 - aspect) / 0.3, 0, 1);
+    const dist = base / Math.min(1, Math.pow(aspect, 0.85));
     const { azimuth, elevation } = view.current;
     camera.position.set(
       dist * Math.cos(elevation) * Math.sin(azimuth),
@@ -816,6 +821,8 @@ function Scene({
     };
   }, [gl, onContextLost, onContextRestored, invalidate]);
 
+  const warmedUp = useRef(false);
+
   /* ---- frame timing (fallback when the device cannot keep ~30 fps) */
   const mountedAt = useRef(performance.now());
   const frameTimes = useRef<number[]>([]);
@@ -930,8 +937,13 @@ function Scene({
     renderer.render(scene, cam);
 
     // Keep frames coming only while something moves.
-    if (!active) return;
     const warmup = sinceMount < 5700;
+    // Warm-up frames run even off-screen (pre-render: shaders, env map, decal uploads).
+    if (!warmup && !warmedUp.current) {
+      warmedUp.current = true;
+      onWarm();
+    }
+    if (!active && !warmup) return;
     if (warmup || animating.current || drag.current || easing || settling) {
       invalidate();
     } else if (floating) {
@@ -980,7 +992,8 @@ function Scene({
                   backsideResolution={1}
                   samples={quality.samples}
                   thickness={0.42}
-                  roughness={0}
+                  roughness={0.08}
+                  transmission={0.78}
                   ior={1.5}
                   chromaticAberration={0.035}
                   anisotropicBlur={0.02}
@@ -1064,6 +1077,9 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
   }, []);
 
   const active = inView && tabVisible;
+  // Each fresh canvas renders a few seconds of warm-up frames even off-screen.
+  const [warming, setWarming] = useState(true);
+  const onWarm = useCallback(() => setWarming(false), []);
 
   // A lost WebGL context (GPU reset, driver hiccup, or a renderer torn down underneath us)
   // is not fatal. GPU-side content such as the one-shot environment map does not survive a
@@ -1078,6 +1094,7 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
     if (remounts.current >= 3) return onFallback('context-lost');
     remounts.current += 1;
     console.info(`[skills-cube] WebGL context lost; mounting a fresh canvas (${remounts.current}/3)`);
+    setWarming(true);
     setCanvasKey((k) => k + 1);
   }, [onFallback]);
   const onContextLost = useCallback(() => {
@@ -1112,7 +1129,7 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
     <div ref={wrapRef} className="absolute inset-0">
       <Canvas
         key={canvasKey}
-        frameloop={active ? 'demand' : 'never'}
+        frameloop={active || warming ? 'demand' : 'never'}
         dpr={[1, dpr]}
         gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }}
         camera={{ fov: 30, near: 0.1, far: 60, position: [6, 4, 8] }}
@@ -1136,6 +1153,7 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
             onContextRestored={onContextRestored}
             onHistory={onHistory}
             puzzle={puzzle}
+            onWarm={onWarm}
           />
         </PerformanceMonitor>
       </Canvas>
