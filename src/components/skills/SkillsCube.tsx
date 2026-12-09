@@ -115,6 +115,8 @@ type SceneProps = {
   controllerRef: RefObject<CubeController | null>;
   onFocus: (index: number | null, source: 'hover' | 'tap') => void;
   onFallback: (reason: FallbackReason) => void;
+  onContextLost: () => void;
+  onContextRestored: () => void;
   onHistory: (moves: number) => void;
 };
 
@@ -140,7 +142,19 @@ type DragState =
       };
     };
 
-function Scene({ skills, quality, active, allowFallback, coarse, controllerRef, onFocus, onFallback, onHistory }: SceneProps) {
+function Scene({
+  skills,
+  quality,
+  active,
+  allowFallback,
+  coarse,
+  controllerRef,
+  onFocus,
+  onFallback,
+  onContextLost,
+  onContextRestored,
+  onHistory,
+}: SceneProps) {
   const { gl, camera, size, invalidate, viewport } = useThree();
   const puzzle = useMemo(() => new CubePuzzle(), []);
 
@@ -255,7 +269,8 @@ function Scene({ skills, quality, active, allowFallback, coarse, controllerRef, 
 
   useEffect(() => {
     applyAll();
-  }, [applyAll]);
+    onHistory(puzzle.history.length); // a fresh canvas starts sorted
+  }, [applyAll, onHistory, puzzle]);
 
   /* ---- move queue */
   const busy = useRef(false);
@@ -630,16 +645,24 @@ function Scene({ skills, quality, active, allowFallback, coarse, controllerRef, 
     };
   }, [gl, pick, pickAll, toScreen, touch, placeCamera, invalidate, setHovered, setLayerAngle, puzzle, commit, applyAll, runQueue]);
 
-  /* ---- context loss */
+  /* ---- context loss: report it; the wrapper waits for a restore or remounts the canvas */
   useEffect(() => {
     const el = gl.domElement;
     const lost = (e: Event) => {
-      e.preventDefault();
-      onFallback('context-lost');
+      e.preventDefault(); // allows the browser to restore the context
+      onContextLost();
+    };
+    const restored = () => {
+      onContextRestored();
+      invalidate();
     };
     el.addEventListener('webglcontextlost', lost);
-    return () => el.removeEventListener('webglcontextlost', lost);
-  }, [gl, onFallback]);
+    el.addEventListener('webglcontextrestored', restored);
+    return () => {
+      el.removeEventListener('webglcontextlost', lost);
+      el.removeEventListener('webglcontextrestored', restored);
+    };
+  }, [gl, onContextLost, onContextRestored, invalidate]);
 
   /* ---- frame timing (fallback when the device cannot keep ~30 fps) */
   const mountedAt = useRef(performance.now());
@@ -901,6 +924,35 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
 
   const active = inView && tabVisible;
 
+  // A lost WebGL context (GPU reset, driver hiccup, or a renderer torn down underneath us)
+  // is not fatal. GPU-side content such as the one-shot environment map does not survive a
+  // loss, so instead of patching the old canvas we mount a fresh one, as soon as the browser
+  // restores the context or after a short wait. Only fall back to the cards if it keeps happening.
+  const [canvasKey, setCanvasKey] = useState(0);
+  const remounts = useRef(0);
+  const lostTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const remount = useCallback(() => {
+    if (lostTimer.current) clearTimeout(lostTimer.current);
+    lostTimer.current = null;
+    if (remounts.current >= 3) return onFallback('context-lost');
+    remounts.current += 1;
+    console.info(`[skills-cube] WebGL context lost; mounting a fresh canvas (${remounts.current}/3)`);
+    setCanvasKey((k) => k + 1);
+  }, [onFallback]);
+  const onContextLost = useCallback(() => {
+    if (lostTimer.current) clearTimeout(lostTimer.current);
+    lostTimer.current = setTimeout(remount, 1200);
+  }, [remount]);
+  const onContextRestored = useCallback(() => {
+    if (lostTimer.current) remount();
+  }, [remount]);
+  useEffect(
+    () => () => {
+      if (lostTimer.current) clearTimeout(lostTimer.current);
+    },
+    []
+  );
+
   // Keyboard moves need the controller too; they arrive through `controllerRef`.
   useEffect(() => {
     const el = wrapRef.current?.parentElement;
@@ -918,6 +970,7 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
   return (
     <div ref={wrapRef} className="absolute inset-0">
       <Canvas
+        key={canvasKey}
         frameloop={active ? 'demand' : 'never'}
         dpr={[1, dpr]}
         gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }}
@@ -938,6 +991,8 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
             controllerRef={controllerRef}
             onFocus={onFocus}
             onFallback={onFallback}
+            onContextLost={onContextLost}
+            onContextRestored={onContextRestored}
             onHistory={onHistory}
           />
         </PerformanceMonitor>

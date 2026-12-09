@@ -15,7 +15,10 @@ type Mode = 'pending' | 'cube' | 'cards';
 function supportsWebGL2() {
   try {
     const c = document.createElement('canvas');
-    return !!c.getContext('webgl2');
+    const gl = c.getContext('webgl2');
+    // Release the probe context right away; browsers cap live WebGL contexts per page.
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return !!gl;
   } catch {
     return false;
   }
