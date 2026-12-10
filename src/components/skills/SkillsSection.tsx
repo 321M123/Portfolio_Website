@@ -53,6 +53,8 @@ export function SkillsSection() {
   const [keysActive, setKeysActive] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<CubeController | null>(null);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [fallbackReason, setFallbackReason] = useState<FallbackReason | null>(null);
 
   // Decide between cube and cards. The cube mounts right after the page loads (not when the
   // section scrolls into view) so its shaders, environment and logo textures are ready by the
@@ -61,8 +63,11 @@ export function SkillsSection() {
     const force = new URLSearchParams(window.location.search).get('cube') === 'force';
     setAllowFallback(!force);
     setCoarse(window.matchMedia('(pointer: coarse)').matches);
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!force && (reduced || !supportsWebGL2())) {
+    // Reduce Motion keeps the cube (it only moves when touched); see `reducedMotion` below.
+    setReducedMotion(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (!force && !supportsWebGL2()) {
+      console.warn('[skills-cube] showing cards: this browser has no WebGL2');
+      setFallbackReason('no-webgl2');
       setMode('cards');
       return;
     }
@@ -84,14 +89,16 @@ export function SkillsSection() {
 
   const onFocus = useCallback((index: number | null) => setFocus(index), []);
   const onFallback = useCallback((reason: FallbackReason) => {
-    console.info(`[skills-cube] falling back to cards (${reason})`);
+    console.warn(`[skills-cube] showing cards: ${reason}`);
+    setFallbackReason(reason);
     setMode('cards');
   }, []);
   const onHistory = useCallback((n: number, solved: boolean) => setMoves(solved ? 0 : n), []);
 
   if (mode === 'cards') {
     return (
-      <div className="my-32">
+      // data-cube-fallback says why the cube was replaced (inspect it on a device that shows cards).
+      <div className="my-32" data-cube-fallback={fallbackReason ?? undefined}>
         <SkillCards />
       </div>
     );
@@ -138,6 +145,7 @@ export function SkillsSection() {
             onFallback={onFallback}
             onHistory={onHistory}
             allowFallback={allowFallback}
+            reducedMotion={reducedMotion}
           />
         )}
       </div>

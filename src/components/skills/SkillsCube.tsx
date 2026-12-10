@@ -29,6 +29,8 @@ const FLOOR_Y = -1.95;
 
 
 const IDLE_FLOAT_MS = 3500;
+/** Median frame time (back-to-back frames, on screen) above which quality steps down: ~12 fps. */
+const SLOW_FRAME_MS = 80;
 const IDLE_AUTOTURN_MS = 12000;
 const AUTOTURN_EVERY_MS = 6000;
 
@@ -79,12 +81,15 @@ type SceneProps = {
   coarse: boolean;
   controllerRef: RefObject<CubeController | null>;
   onFocus: (index: number | null, source: 'hover' | 'tap') => void;
-  onFallback: (reason: FallbackReason) => void;
   onContextLost: () => void;
   onContextRestored: () => void;
   onHistory: (moves: number, solved: boolean) => void;
   puzzle: CubePuzzle;
   onWarm: () => void;
+  /** Called when the cube renders below ~12 fps on screen; the wrapper steps quality down or falls back. */
+  onSlow: (medianMs: number) => void;
+  /** prefers-reduced-motion: no idle float or auto-turns, quicker turns. */
+  reducedMotion: boolean;
 };
 
 type DragState =
@@ -116,12 +121,13 @@ function Scene({
   coarse,
   controllerRef,
   onFocus,
-  onFallback,
   onContextLost,
   onContextRestored,
   onHistory,
   puzzle,
   onWarm,
+  onSlow,
+  reducedMotion,
 }: SceneProps) {
   const { gl, camera, size, invalidate } = useThree();
 
@@ -301,7 +307,7 @@ function Scene({
     animating.current = true;
     const { move, ease } = next;
     // A backlog (key mashing, long sorts) plays faster instead of lagging seconds behind.
-    const duration = next.duration / (1 + Math.min(queue.current.length, 8) * 0.25);
+    const duration = (next.duration / (1 + Math.min(queue.current.length, 8) * 0.25)) * (reducedMotion ? 0.4 : 1);
     const members = puzzle.layerPieces(move.axis, move.layer).map((p) => p.id);
     const tween = { a: 0 };
     const t = own(
@@ -321,7 +327,7 @@ function Scene({
       })
     );
     turnTween.current = t;
-  }, [puzzle, setLayerAngle, commit, own]);
+  }, [puzzle, setLayerAngle, commit, own, reducedMotion]);
 
   const enqueue = useCallback(
     (moves: Move[], duration: number, ease = 'power2.inOut') => {
@@ -402,18 +408,18 @@ function Scene({
       },
       resetView: () => {
         touch();
-        tweenView(VIEW);
+        tweenView(VIEW, reducedMotion ? 0.25 : 0.8);
       },
       rotateView: () => {
         touch();
-        tweenView({ azimuth: view.current.azimuth + QUARTER, elevation: view.current.elevation }, 0.7);
+        tweenView({ azimuth: view.current.azimuth + QUARTER, elevation: view.current.elevation }, reducedMotion ? 0.25 : 0.7);
       },
       move: (move: Move) => {
         touch(true);
         enqueue([move], 0.3);
       },
     }),
-    [puzzle, enqueue, tweenView, touch, flushSort]
+    [puzzle, enqueue, tweenView, touch, flushSort, reducedMotion]
   );
 
   /* ---- debug probe for the stress tests (?cube=force or ?cube=debug only) */
@@ -756,7 +762,8 @@ function Scene({
   const mountedAt = useRef(performance.now());
   const frameTimes = useRef<number[]>([]);
   const lastFrameAt = useRef(0);
-  const fellBack = useRef(false);
+  const backToBack = useRef(false);
+  const loggedTiming = useRef(false);
   const floatTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -774,20 +781,27 @@ function Scene({
     const root = rootRef.current;
     if (!root) return;
 
-    // Frame timing during the first seconds, while rendering continuously.
-    if (lastFrameAt.current && sinceMount > 2000 && sinceMount < 5500) frameTimes.current.push(now - lastFrameAt.current);
+    // Frame timing: only frames rendered back to back (a turn, a drag, the warm-up) while the
+    // cube is on screen. Throttled frames (the 30 fps float, Low Power Mode's 30 Hz cap) stay
+    // far below the threshold, so only a genuinely struggling device steps quality down.
+    const interval = now - lastFrameAt.current;
+    if (backToBack.current && active && sinceMount > 2500 && interval < 1000) frameTimes.current.push(interval);
     lastFrameAt.current = now;
-    if (!fellBack.current && sinceMount >= 5500 && frameTimes.current.length > 0) {
-      fellBack.current = true;
-      const sorted = [...frameTimes.current].sort((a, b) => a - b);
+    backToBack.current = false;
+    if (frameTimes.current.length >= 45) {
+      const sorted = [...frameTimes.current].sort((x, y) => x - y);
       const median = sorted[Math.floor(sorted.length / 2)];
-      (window as unknown as { __cubeFrameMs?: number[] }).__cubeFrameMs = frameTimes.current;
-      console.info(`[skills-cube] median frame ${median.toFixed(1)} ms over ${sorted.length} frames`);
-      if (allowFallback && median > 33) onFallback('slow');
+      frameTimes.current = [];
+      (window as unknown as { __cubeFrameMs?: number }).__cubeFrameMs = median;
+      if (!loggedTiming.current) {
+        loggedTiming.current = true;
+        console.info(`[skills-cube] median frame ${median.toFixed(1)} ms`);
+      }
+      if (allowFallback && median > SLOW_FRAME_MS) onSlow(median);
     }
 
     // Idle float.
-    const floating = idleFor > IDLE_FLOAT_MS;
+    const floating = !reducedMotion && idleFor > IDLE_FLOAT_MS;
     const t = state.clock.elapsedTime;
     const targetY = floating ? Math.sin(t * 0.7) * 0.06 : 0;
     const targetRot = floating ? Math.sin(t * 0.23) * 0.06 : 0;
@@ -799,6 +813,7 @@ function Scene({
     if (
       idleFor > IDLE_AUTOTURN_MS &&
       !interacted.current &&
+      !reducedMotion &&
       !busy.current &&
       !drag.current &&
       queue.current.length === 0 &&
@@ -852,6 +867,7 @@ function Scene({
     }
     if (!active && !warmup) return;
     if (warmup || animating.current || drag.current || easing || settling) {
+      backToBack.current = true;
       invalidate();
     } else if (floating) {
       // The float is slow; 30 fps is plenty.
@@ -922,7 +938,10 @@ function Scene({
           </mesh>
         </group>
       )}
+      {/* The cube's footprint is always the same square, so the shadow is drawn once
+          instead of every frame (its blur passes were the priciest part of a frame on phones). */}
       <ContactShadows
+        frames={3}
         position={[0, FLOOR_Y, 0]}
         scale={9}
         resolution={coarse ? 256 : 512}
@@ -944,14 +963,27 @@ export type SkillsCubeProps = {
   onFallback: (reason: FallbackReason) => void;
   onHistory: (moves: number, solved: boolean) => void;
   allowFallback: boolean;
+  reducedMotion: boolean;
 };
 
-export default function SkillsCube({ skills, controllerRef, onFocus, onFallback, onHistory, allowFallback }: SkillsCubeProps) {
+/** DPR steps tried before giving up on a slow device. */
+const DPR_STEPS = [1.5, 1.25, 1, 0.75];
+
+export default function SkillsCube({
+  skills,
+  controllerRef,
+  onFocus,
+  onFallback,
+  onHistory,
+  allowFallback,
+  reducedMotion,
+}: SkillsCubeProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [coarse] = useState(() => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches);
   // Logical cube state outlives the canvas: a remount after a lost context keeps the cube as it was.
   const [puzzle] = useState(() => new CubePuzzle());
-  const maxDpr = coarse ? 1.25 : 1.5;
+  // Phones draw at 1x: plenty sharp for flat-coloured pieces, and far cheaper.
+  const maxDpr = coarse ? 1 : 1.5;
   const [dpr, setDpr] = useState(maxDpr);
   const [inView, setInView] = useState(true);
   const [tabVisible, setTabVisible] = useState(true);
@@ -970,6 +1002,21 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
   }, []);
 
   const active = inView && tabVisible;
+
+  // Too slow on screen: lower the resolution step by step; only fall back to the cards when
+  // even 0.75x cannot reach ~12 fps.
+  const dprRef = useRef(maxDpr);
+  dprRef.current = dpr;
+  const onSlow = useCallback(
+    (median: number) => {
+      const next = DPR_STEPS.find((d) => d < dprRef.current - 1e-3);
+      if (next !== undefined) {
+        console.info(`[skills-cube] ${median.toFixed(0)} ms per frame; drawing at ${next}x`);
+        setDpr(next);
+      } else onFallback('slow');
+    },
+    [onFallback]
+  );
   // Each fresh canvas renders a few seconds of warm-up frames even off-screen.
   const [warming, setWarming] = useState(true);
   const onWarm = useCallback(() => setWarming(false), []);
@@ -981,14 +1028,29 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
   const [canvasKey, setCanvasKey] = useState(0);
   const remounts = useRef(0);
   const lostTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stableTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remount = useCallback(() => {
     if (lostTimer.current) clearTimeout(lostTimer.current);
     lostTimer.current = null;
+    // Mobile browsers drop WebGL while the page is in the background; rebuild once it is
+    // visible again rather than creating a context the browser may refuse.
+    if (document.visibilityState !== 'visible') {
+      const onVisible = () => {
+        if (document.visibilityState !== 'visible') return;
+        document.removeEventListener('visibilitychange', onVisible);
+        remount();
+      };
+      document.addEventListener('visibilitychange', onVisible);
+      return;
+    }
     if (remounts.current >= 3) return onFallback('context-lost');
     remounts.current += 1;
     console.info(`[skills-cube] WebGL context lost; mounting a fresh canvas (${remounts.current}/3)`);
     setWarming(true);
     setCanvasKey((k) => k + 1);
+    // Switching apps a few times over a long visit should never use up the retries.
+    if (stableTimer.current) clearTimeout(stableTimer.current);
+    stableTimer.current = setTimeout(() => (remounts.current = 0), 30000);
   }, [onFallback]);
   const onContextLost = useCallback(() => {
     if (lostTimer.current) clearTimeout(lostTimer.current);
@@ -1000,6 +1062,7 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
   useEffect(
     () => () => {
       if (lostTimer.current) clearTimeout(lostTimer.current);
+      if (stableTimer.current) clearTimeout(stableTimer.current);
     },
     []
   );
@@ -1028,10 +1091,7 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
         camera={{ fov: 30, near: 0.1, far: 60, position: [6, 4, 8] }}
         style={{ touchAction: 'pan-y pinch-zoom' }}
         aria-hidden="true">
-        <PerformanceMonitor
-          onDecline={() => {
-            setDpr(1);
-          }}>
+        <PerformanceMonitor onDecline={() => setDpr((d) => Math.min(d, 1))}>
           <Scene
             skills={skills}
             active={active}
@@ -1039,12 +1099,13 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
             coarse={coarse}
             controllerRef={controllerRef}
             onFocus={onFocus}
-            onFallback={onFallback}
             onContextLost={onContextLost}
             onContextRestored={onContextRestored}
             onHistory={onHistory}
             puzzle={puzzle}
             onWarm={onWarm}
+            onSlow={onSlow}
+            reducedMotion={reducedMotion}
           />
         </PerformanceMonitor>
       </Canvas>

@@ -22,7 +22,7 @@ export type CubeController = {
   move: (move: Move) => void;
 };
 
-export type FallbackReason = 'slow' | 'context-lost';
+export type FallbackReason = 'slow' | 'context-lost' | 'no-webgl2';
 
 /** Colours of the two soft light pools under the cube (fake caustics). */
 export const POOL_COLORS = ['#4F43DD', '#F38020'] as const;
