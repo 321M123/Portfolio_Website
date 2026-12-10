@@ -7,9 +7,7 @@ import {
   ContactShadows,
   Environment,
   Lightformer,
-  MeshTransmissionMaterial,
   PerformanceMonitor,
-  useFBO,
 } from '@react-three/drei';
 import { RoundedBoxGeometry } from 'three-stdlib';
 import gsap from 'gsap';
@@ -29,15 +27,11 @@ const AXES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.
 const VIEW = { azimuth: 0.62, elevation: 0.38 };
 const FLOOR_Y = -1.95;
 
-const CENTRE = 13; // middle layer, middle row, middle column
 
 const IDLE_FLOAT_MS = 3500;
 const IDLE_AUTOTURN_MS = 12000;
 const AUTOTURN_EVERY_MS = 6000;
 
-type Quality = { samples: number; fboScale: number };
-const QUALITY_HIGH: Quality = { samples: 6, fboScale: 0.6 };
-const QUALITY_LOW: Quality = { samples: 3, fboScale: 0.4 };
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -61,31 +55,6 @@ const FACES: { position: [number, number, number]; rotation: [number, number, nu
 })();
 const DECAL_SIZE = 0.8;
 
-/**
- * The page grid as seen behind the canvas, so the glass refracts the real background.
- * Grid lines sit every 32 CSS px from the document origin (body background).
- */
-function makeGridTexture(el: HTMLElement, width: number, height: number) {
-  const rect = el.getBoundingClientRect();
-  const left = rect.left + window.scrollX;
-  const top = rect.top + window.scrollY;
-  const scale = 2;
-  const c = document.createElement('canvas');
-  c.width = Math.max(2, Math.round(width * scale));
-  c.height = Math.max(2, Math.round(height * scale));
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, c.width, c.height);
-  g.fillStyle = '#dcdcdc';
-  for (let x = (32 - (left % 32)) % 32; x < width; x += 32) g.fillRect(x * scale, 0, 1.5 * scale, c.height);
-  for (let y = (32 - (top % 32)) % 32; y < height; y += 32) g.fillRect(0, y * scale, c.width, 1.5 * scale);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.minFilter = THREE.LinearFilter;
-  t.generateMipmaps = false;
-  return t;
-}
-
 function makePoolTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -105,7 +74,6 @@ function makePoolTexture() {
 
 type SceneProps = {
   skills: CubeSkill[];
-  quality: Quality;
   active: boolean;
   allowFallback: boolean;
   coarse: boolean;
@@ -143,7 +111,6 @@ type DragState =
 
 function Scene({
   skills,
-  quality,
   active,
   allowFallback,
   coarse,
@@ -156,43 +123,19 @@ function Scene({
   puzzle,
   onWarm,
 }: SceneProps) {
-  const { gl, camera, size, invalidate, viewport } = useThree();
+  const { gl, camera, size, invalidate } = useThree();
 
   const rootRef = useRef<THREE.Group>(null);
   const pieceRefs = useRef<(THREE.Group | null)[]>([]);
   const meshRefs = useRef<(THREE.Mesh | null)[]>([]);
   const matRefs = useRef<(THREE.MeshPhysicalMaterial | null)[]>([]);
-  const decalRefs = useRef<(THREE.Group | null)[]>([]);
 
   const geometry = useMemo(() => new RoundedBoxGeometry(PIECE, PIECE, PIECE, 4, LOOK.radius), []);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
-  // Cheap stand-ins used while rendering the shared transmission buffer: neighbouring
-  // glass (and the centre piece) shows up refracted as faint tinted volumes.
-  // Each piece is tinted in its logo's brand colour (how strongly depends on the look).
-  const look = LOOK;
+  // Each piece is a solid, satin piece in its logo's brand colour.
   const white = useMemo(() => new THREE.Color('#ffffff'), []);
-  const mixTarget = useMemo(() => new THREE.Color(look.glass.mixTarget), [look]);
-  const proxyMats = useMemo(
-    () =>
-      skills.map(
-        (sk) =>
-          new THREE.MeshStandardMaterial({
-            color: new THREE.Color(sk.color).lerp(white, 0.2),
-            roughness: 0.15,
-            metalness: 0,
-            transparent: true,
-            opacity: look.proxyOpacity,
-            depthWrite: false,
-          })
-      ),
-    [skills, white, look]
-  );
-  const baseColors = useMemo(
-    () => skills.map((sk) => new THREE.Color(sk.color).lerp(mixTarget, look.glass.mix)),
-    [skills, mixTarget, look]
-  );
-  const attenuationColors = useMemo(() => skills.map((sk) => new THREE.Color(sk.color)), [skills]);
+  const baseColors = useMemo(() => skills.map((sk) => new THREE.Color(sk.color)), [skills]);
 
   /* ---- face decals: logo + name, one texture per skill on all six faces */
   const planeGeo = useMemo(() => new THREE.PlaneGeometry(DECAL_SIZE, DECAL_SIZE), []);
@@ -232,7 +175,7 @@ function Scene({
       alive = false;
       textures.forEach((t) => t.dispose());
     };
-  }, [skills, decalMats, gl, invalidate, look]);
+  }, [skills, decalMats, gl, invalidate]);
   useEffect(
     () => () => {
       planeGeo.dispose();
@@ -243,30 +186,10 @@ function Scene({
   const poolTexture = useMemo(() => (typeof document === 'undefined' ? null : makePoolTexture()), []);
   useEffect(
     () => () => {
-      proxyMats.forEach((m) => m.dispose());
       poolTexture?.dispose();
     },
-    [proxyMats, poolTexture]
+    [poolTexture]
   );
-
-  /* ---- page grid behind the glass (buffer background) */
-  const [gridTex, setGridTex] = useState<THREE.Texture | null>(null);
-  useEffect(() => {
-    const make = () => setGridTex((old) => {
-      old?.dispose();
-      return makeGridTexture(gl.domElement, size.width, size.height);
-    });
-    make();
-    // Layout above the canvas can shift as fonts and images load.
-    const id = setTimeout(make, 1500);
-    return () => clearTimeout(id);
-  }, [gl, size.width, size.height]);
-  useEffect(() => () => gridTex?.dispose(), [gridTex]);
-
-  /* ---- shared transmission buffer */
-  const fboW = Math.max(256, Math.min(1280, Math.round(size.width * viewport.dpr * quality.fboScale)));
-  const fboH = Math.max(256, Math.min(1280, Math.round(size.height * viewport.dpr * quality.fboScale)));
-  const fbo = useFBO(fboW, fboH, { samples: 0, depthBuffer: true });
 
   /* ---- camera orbit */
   const view = useRef({ ...VIEW });
@@ -906,41 +829,18 @@ function Scene({
       const mat = matRefs.current[i];
       pieceRefs.current[i]?.scale.setScalar(1 + Math.max(0, e) * 0.04);
       if (mat) {
-        const k = e >= 0 ? 1 + e * 0.14 : 1 + e * 0.14;
-        mat.color.copy(baseColors[i]).multiplyScalar(k);
-        const env = look.glass.envMapIntensity;
-        mat.envMapIntensity = e >= 0 ? env * (1 + e * 1.2) : env * (1 + e * 0.35);
+        // Hovered piece lifts towards white a touch; the others recede slightly.
+        mat.color.copy(baseColors[i]);
+        if (e > 0) mat.color.lerp(white, e * 0.12);
+        else mat.color.multiplyScalar(1 + e * 0.22);
       }
       const dm = decalMats[i];
       if (dm.map) dm.opacity = e >= 0 ? 1 : 1 + e * 0.45;
     }
 
-    // Shared buffer: glass swapped for cheap proxies, page colour behind.
     const { gl: renderer, scene, camera: cam } = state;
-    const meshes = meshRefs.current;
-    const texts = decalRefs.current;
-    for (let i = 0; i < 27; i++) {
-      const m = meshes[i];
-      if (m) m.material = proxyMats[i];
-      // Labels sit on the glass surface and are drawn directly; only the centre one,
-      // buried inside, is seen through the glass. This avoids ghost copies under labels.
-      const tx = texts[i];
-      if (tx && i !== CENTRE) tx.visible = false;
-    }
-    const oldBg = scene.background;
-    scene.background = gridTex;
-    renderer.setRenderTarget(fbo);
-    renderer.clear();
-    renderer.render(scene, cam);
-    renderer.setRenderTarget(null);
-    scene.background = oldBg;
-    for (let i = 0; i < 27; i++) {
-      const m = meshes[i];
-      const mat = matRefs.current[i];
-      if (m && mat) m.material = mat;
-      const tx = texts[i];
-      if (tx) tx.visible = true;
-    }
+    // Neutral tone mapping keeps brand colours true (R3F defaults to ACES, which muddies them).
+    renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.render(scene, cam);
 
     // Keep frames coming only while something moves.
@@ -970,16 +870,13 @@ function Scene({
 
   return (
     <>
+      {/* Soft, even studio light: clean colour, gentle shading, one crisp highlight. */}
       <Environment resolution={256} frames={1}>
-        <color attach="background" args={['#8d939b']} />
-        {/* Broad softboxes */}
-        <Lightformer form="rect" intensity={2.2} color="#ffffff" position={[0, 6, 2]} rotation-x={Math.PI / 2} scale={[10, 6, 1]} />
-        <Lightformer form="rect" intensity={1.4} color="#f4f1ea" position={[-6, 1.5, 2]} rotation-y={Math.PI / 2} scale={[6, 5, 1]} />
-        <Lightformer form="rect" intensity={1.1} color="#eef2f7" position={[6, 1, -2]} rotation-y={-Math.PI / 2} scale={[6, 5, 1]} />
-        {/* Narrow bright strip */}
-        <Lightformer form="rect" intensity={6} color="#ffffff" position={[2.5, 2, 6]} scale={[0.35, 9, 1]} />
-        {/* Darker floor so lower edges keep contrast on a light page */}
-        <Lightformer form="rect" intensity={1} color="#3a3f46" position={[0, -6, 0]} rotation-x={-Math.PI / 2} scale={[20, 20, 1]} />
+        <color attach="background" args={['#d9dce1']} />
+        <Lightformer form="rect" intensity={1.6} color="#ffffff" position={[0, 6, 1]} rotation-x={Math.PI / 2} scale={[12, 8, 1]} />
+        <Lightformer form="rect" intensity={0.9} color="#ffffff" position={[-6, 1, 3]} rotation-y={Math.PI / 2} scale={[8, 6, 1]} />
+        <Lightformer form="rect" intensity={0.7} color="#ffffff" position={[6, 1, 3]} rotation-y={-Math.PI / 2} scale={[8, 6, 1]} />
+        <Lightformer form="rect" intensity={2.5} color="#ffffff" position={[2.5, 3, 6]} scale={[0.5, 8, 1]} />
       </Environment>
 
       <group ref={rootRef}>
@@ -992,27 +889,17 @@ function Scene({
                   if (m) m.userData.index = s.index;
                 }}
                 geometry={geometry}>
-                <MeshTransmissionMaterial
-                  ref={(m) => void (matRefs.current[s.index] = m as unknown as THREE.MeshPhysicalMaterial | null)}
-                  buffer={fbo.texture}
-                  resolution={1}
-                  backsideResolution={1}
-                  samples={quality.samples}
-                  thickness={look.glass.thickness}
-                  roughness={look.glass.roughness}
-                  transmission={look.glass.transmission}
-                  ior={1.5}
-                  chromaticAberration={look.glass.chromaticAberration}
-                  anisotropicBlur={look.glass.anisotropicBlur}
-                  distortion={0}
-                  clearcoat={look.glass.clearcoat}
-                  clearcoatRoughness={0.04}
+                <meshPhysicalMaterial
+                  ref={(m) => void (matRefs.current[s.index] = m)}
                   color={baseColors[s.index]}
-                  attenuationColor={attenuationColors[s.index]}
-                  attenuationDistance={look.glass.attenuationDistance}
+                  roughness={LOOK.roughness}
+                  metalness={0}
+                  clearcoat={LOOK.clearcoat}
+                  clearcoatRoughness={LOOK.clearcoatRoughness}
+                  envMapIntensity={LOOK.envMapIntensity}
                 />
               </mesh>
-              <group ref={(g) => void (decalRefs.current[s.index] = g)}>
+              <group>
                 {FACES.map((f, fi) => (
                   <mesh key={fi} geometry={planeGeo} material={decalMats[s.index]} position={f.position} rotation={f.rotation} />
                 ))}
@@ -1066,7 +953,6 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
   const [puzzle] = useState(() => new CubePuzzle());
   const maxDpr = coarse ? 1.25 : 1.5;
   const [dpr, setDpr] = useState(maxDpr);
-  const [quality, setQuality] = useState<Quality>(coarse ? QUALITY_LOW : QUALITY_HIGH);
   const [inView, setInView] = useState(true);
   const [tabVisible, setTabVisible] = useState(true);
 
@@ -1145,11 +1031,9 @@ export default function SkillsCube({ skills, controllerRef, onFocus, onFallback,
         <PerformanceMonitor
           onDecline={() => {
             setDpr(1);
-            setQuality(QUALITY_LOW);
           }}>
           <Scene
             skills={skills}
-            quality={quality}
             active={active}
             allowFallback={allowFallback}
             coarse={coarse}

@@ -1,13 +1,27 @@
 import type { CubeSkill } from './cubeTypes';
 
 /**
- * Face decal for one piece: the skill's logo(s) above its name in the site's tag style, drawn once into a canvas
+ * Face decal for one piece: the skill's logo(s) above its name, printed onto the face, drawn once into a canvas
  * and reused as a texture on all six faces. Cached per skill for the page's lifetime, so a
  * remounted canvas (context loss, Fast Refresh) gets them instantly.
  */
 export const DECAL_PX = 384;
 
 const cache = new Map<string, Promise<HTMLCanvasElement>>();
+
+/** Logos drawn in their own colours (AWS service icons: white glyph on the brand square). */
+const RAW_LOGOS = new Set(['bedrock', 'ecs']);
+
+/** Relative luminance check: light brand colours get ink labels, dark ones white. */
+function isLight(hex: string) {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const L = 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  return L > 0.4;
+}
 
 function loadImage(src: string) {
   return new Promise<HTMLImageElement>((resolve, reject) => {
@@ -41,57 +55,63 @@ async function draw(skill: CubeSkill): Promise<HTMLCanvasElement> {
   } catch {
     /* fall back to whatever is available */
   }
-  const imgs = await Promise.all(skill.logos.map((l) => loadImage(`/logos/${l}.svg`).catch(() => null)));
+  const imgs = await Promise.all(
+    skill.logos.map((l) =>
+      loadImage(`/logos/${l}.svg`)
+        .then((img) => ({ img, raw: RAW_LOGOS.has(l) }))
+        .catch(() => null)
+    )
+  );
 
   const S = DECAL_PX;
   const c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d')!;
-  const logoY = S * 0.38;
 
-  // Logos: one large mark, or two side by side.
-  const present = imgs.filter(Boolean) as HTMLImageElement[];
-  const box = present.length > 1 ? S * 0.3 : S * 0.42;
-  const gap = S * 0.06;
+  // Printed straight onto the piece: white on dark brand colours, ink on light ones.
+  const ink = isLight(skill.color) ? '#111111' : '#ffffff';
+  const logoY = S * 0.42;
+
+  // Single-colour marks in the label colour. The AWS service icons are already a white
+  // glyph on a square of the piece's own colour, so they are drawn as they are.
+  const present = imgs.filter(Boolean) as { img: HTMLImageElement; raw: boolean }[];
+  const box = present.length > 1 ? S * 0.28 : S * 0.38;
+  const gap = S * 0.07;
   const total = present.length * box + (present.length - 1) * gap;
-  present.forEach((img, i) => {
+  present.forEach(({ img, raw }, i) => {
     const w = img.naturalWidth || 1;
     const h = img.naturalHeight || 1;
     const k = Math.min(box / w, box / h);
     const dw = w * k;
     const dh = h * k;
     const cx = (S - total) / 2 + i * (box + gap) + box / 2;
-    g.drawImage(img, cx - dw / 2, logoY - dh / 2, dw, dh);
+    const x = cx - dw / 2;
+    const y = logoY - dh / 2;
+    if (raw) {
+      g.drawImage(img, x, y, dw, dh);
+      return;
+    }
+    const t = document.createElement('canvas');
+    t.width = Math.ceil(dw);
+    t.height = Math.ceil(dh);
+    const tg = t.getContext('2d')!;
+    tg.drawImage(img, 0, 0, dw, dh);
+    tg.globalCompositeOperation = 'source-in';
+    tg.fillStyle = ink;
+    tg.fillRect(0, 0, t.width, t.height);
+    g.drawImage(t, x, y);
   });
 
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-
-  // Site-style label: JetBrains Mono, uppercase, wide tracking (0.16em).
-  const size = 34;
+  // Label in the site's type: JetBrains Mono, uppercase, 0.16em tracking.
+  const size = 40;
   g.font = `500 ${size}px ${mono}`;
   (g as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${Math.round(size * 0.16)}px`;
-  const text = skill.name.toUpperCase();
-  const lines = wrap(g, text, S * 0.8).slice(0, 2);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = ink;
+  const lines = wrap(g, skill.name.toUpperCase(), S * 0.86).slice(0, 2);
   const lh = size * 1.25;
   const y0 = S * 0.8 - ((lines.length - 1) * lh) / 2;
-  const widest = Math.max(...lines.map((l) => g.measureText(l).width));
-
-  // Like the site's tags: white field, hairline rule border, 2px corners.
-  const padX = size * 0.55;
-  const padY = size * 0.42;
-  const bw = widest + padX * 2;
-  const bh = lines.length * lh + padY * 2 - (lh - size);
-  const bx = (S - bw) / 2;
-  const by = y0 - size / 2 - padY;
-  g.fillStyle = '#ffffff';
-  g.strokeStyle = '#d8d8d8';
-  g.lineWidth = 3;
-  g.beginPath();
-  g.roundRect(bx, by, bw, bh, 4);
-  g.fill();
-  g.stroke();
-  g.fillStyle = '#111111';
   lines.forEach((l, i) => g.fillText(l, S / 2, y0 + i * lh));
   return c;
 }
