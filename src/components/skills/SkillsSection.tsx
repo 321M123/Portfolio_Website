@@ -143,7 +143,7 @@ export function SkillsSection() {
       </div>
 
       {/* Caption under the floating cube */}
-      <div className="mx-auto mt-2 flex min-h-[132px] max-w-md flex-col items-center text-center" aria-live="polite">
+      <div className="mx-auto mt-2 flex min-h-[132px] max-w-md flex-col items-center justify-end text-center" aria-live="polite">
         {focused ? (
           <>
             <p className={cn(label, 'flex items-center gap-2 text-muted')}>
@@ -159,7 +159,7 @@ export function SkillsSection() {
           </>
         ) : (
           <>
-            <p className={cn(label, 'mt-6 text-muted')}>
+            <p className={cn(label, 'text-muted')}>
               {moves === 0 ? '27 pieces, sorted' : `${moves} ${moves === 1 ? 'move' : 'moves'} from sorted`}
             </p>
           </>
@@ -167,7 +167,7 @@ export function SkillsSection() {
         {keysActive && <p className={cn(label, 'mt-3 text-accent')}>Keys on: R L U D F B M E S, Shift reverses</p>}
       </div>
 
-      <div className="mt-4 flex flex-wrap justify-center gap-3">
+      <div className="mt-3 flex flex-wrap justify-center gap-3">
         <button type="button" className={buttonVariants({ variant: 'outline', size: 'sm' })} onClick={() => controllerRef.current?.scramble()}>
           Scramble
         </button>
